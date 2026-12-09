@@ -1,6 +1,7 @@
 package com.geekrainy.glhub
 
 import android.content.Context
+import android.os.Build
 import com.geekrainy.glhub.data.CookieStore
 import com.geekrainy.glhub.data.Forum
 import com.geekrainy.glhub.data.ForumApi
@@ -125,7 +126,7 @@ class Repo(context: Context) {
         }
         _update.value = UpdateState.Checking
         scope.launch {
-            val result = ReleaseApi.latest(BuildConfig.RELEASE_API)
+            val result = ReleaseApi.latest(BuildConfig.RELEASE_API, deviceAbis())
             store.lastUpdateCheck = System.currentTimeMillis()
             _update.value = when (result) {
                 is ReleaseResult.NoRelease -> UpdateState.NoRelease
@@ -155,6 +156,10 @@ class Repo(context: Context) {
             _update.value = UpdateState.Idle
         }
     }
+
+    /** 设备支持的 ABI，按优先级排列，用于挑选对应架构的安装包 */
+    private fun deviceAbis(): List<String> =
+        runCatching { Build.SUPPORTED_ABIS.toList() }.getOrDefault(emptyList())
 
     private companion object {
         const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L

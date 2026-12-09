@@ -11,6 +11,10 @@ val keystoreProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+/** 版本号集中在这里，供 defaultConfig 与产物命名共用 */
+val appVersionName = "1.3.0"
+val appVersionCode = 4
+
 android {
     namespace = "com.geekrainy.glhub"
     compileSdk = 36
@@ -20,8 +24,8 @@ android {
         applicationId = "com.geekrainy.glhub"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         // 更新检测的 Release 接口（fork 后改成自己的仓库即可）
         buildConfigField(
@@ -47,6 +51,21 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    /**
+     * 按 ABI 拆分安装包：每个架构只带自己的 so，另外保留一个 universal 包
+     * 给不知道架构的用户、以及模拟器/特殊设备兜底。
+     * AGP 会自动为拆分包分配 versionCode（base + 1000×序号），保证同一个
+     * 架构上的升级链单调递增；通用包沿用 base versionCode。
+     */
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = true
         }
     }
 
@@ -89,4 +108,32 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jsoup:jsoup:1.18.3")
+}
+
+/**
+ * 汇总 release 产物到 dist/：各 ABI 拆分包 + universal 包 + AAB，
+ * 文件名统一成 glhub-<版本>-<abi>.apk / glhub-<版本>.aab。
+ *
+ * 用法：./gradlew collectDist
+ */
+tasks.register<Copy>("collectDist") {
+    group = "distribution"
+    description = "把 release 产物（各 ABI 拆分包、universal 包、AAB）整理到 dist/"
+
+    dependsOn("assembleRelease", "bundleRelease")
+
+    from(layout.buildDirectory.dir("outputs/apk/release")) {
+        include("*.apk")
+        eachFile {
+            val parts = name.removeSuffix(".apk").split("-")
+            // app-arm64-v8a-release.apk → arm64-v8a；app-universal-release.apk → universal
+            val abi = if (parts.size > 2) parts.subList(1, parts.size - 1).joinToString("-") else "universal"
+            name = "glhub-$appVersionName-$abi.apk"
+        }
+    }
+    from(layout.buildDirectory.dir("outputs/bundle/release")) {
+        include("*.aab")
+        rename { "glhub-$appVersionName.aab" }
+    }
+    into(rootProject.layout.projectDirectory.dir("dist"))
 }

@@ -16,6 +16,10 @@ data class ReleaseInfo(
     val pageUrl: String,
     val apkUrl: String?,
     val apkSize: Long,
+    /** 选中的是哪个安装包，比如 glhub-1.3.0-arm64-v8a.apk */
+    val apkName: String = "",
+    /** 该包适用的架构，universal 包为「通用」 */
+    val apkArch: String = "",
 ) {
     /** 更新说明可能很长，弹窗里截断，避免撑爆布局 */
     fun shortNotes(limit: Int = 2600): String {
@@ -23,6 +27,9 @@ data class ReleaseInfo(
         return if (t.length <= limit) t else t.take(limit).trimEnd() + "\n…"
     }
 }
+
+/** Release 里的一个附件 */
+data class ReleaseAsset(val name: String, val url: String, val size: Long)
 
 sealed interface ReleaseResult {
     data class Ok(val info: ReleaseInfo) : ReleaseResult
@@ -48,7 +55,7 @@ object ReleaseApi {
             .build()
     }
 
-    suspend fun latest(endpoint: String): ReleaseResult = withContext(Dispatchers.IO) {
+    suspend fun latest(endpoint: String, abis: List<String>): ReleaseResult = withContext(Dispatchers.IO) {
         val url = endpoint.ifBlank { DEFAULT_ENDPOINT }
         val request = Request.Builder()
             .url(url)
@@ -65,7 +72,7 @@ object ReleaseApi {
                         ReleaseResult.Failed("请求过于频繁，请稍后再试")
                     resp.code == 401 -> ReleaseResult.Failed("Release 仓库不可访问")
                     !resp.isSuccessful -> ReleaseResult.Failed("更新服务返回 HTTP ${resp.code}")
-                    else -> parse(resp.body?.string().orEmpty())
+                    else -> parse(resp.body?.string().orEmpty(), abis)
                 }
             }
         } catch (e: Exception) {
@@ -73,7 +80,7 @@ object ReleaseApi {
         }
     }
 
-    private fun parse(body: String): ReleaseResult {
+    private fun parse(body: String, abis: List<String>): ReleaseResult {
         val json = runCatching { JSONObject(body) }
             .getOrElse { return ReleaseResult.Failed("更新数据格式异常") }
         if (json.optBoolean("draft") || json.optBoolean("prerelease")) return ReleaseResult.NoRelease
@@ -82,21 +89,19 @@ object ReleaseApi {
         val version = normalize(tag)
         if (version.isBlank()) return ReleaseResult.Failed("无法识别版本号")
 
-        var apkUrl: String? = null
-        var apkSize = 0L
-        val assets = json.optJSONArray("assets")
-        if (assets != null) {
-            for (i in 0 until assets.length()) {
-                val a = assets.optJSONObject(i) ?: continue
-                val name = a.optString("name")
-                val download = a.optString("browser_download_url")
-                if (name.endsWith(".apk", ignoreCase = true) && download.isNotBlank()) {
-                    apkUrl = download
-                    apkSize = a.optLong("size")
-                    break
-                }
+        val assets = mutableListOf<ReleaseAsset>()
+        val arr = json.optJSONArray("assets")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val a = arr.optJSONObject(i) ?: continue
+                assets += ReleaseAsset(
+                    name = a.optString("name"),
+                    url = a.optString("browser_download_url"),
+                    size = a.optLong("size"),
+                )
             }
         }
+        val apk = pickApk(assets, abis)
 
         return ReleaseResult.Ok(
             ReleaseInfo(
@@ -105,11 +110,36 @@ object ReleaseApi {
                 title = json.optString("name").ifBlank { tag },
                 notes = json.optString("body"),
                 pageUrl = json.optString("html_url").ifBlank { DEFAULT_PAGE },
-                apkUrl = apkUrl,
-                apkSize = apkSize,
+                apkUrl = apk?.url,
+                apkSize = apk?.size ?: 0L,
+                apkName = apk?.name.orEmpty(),
+                apkArch = archOf(apk),
             )
         )
     }
+
+    /**
+     * 从附件里挑最合适的安装包。Release 会同时挂多个按 ABI 拆分的包和一个
+     * universal 包，顺序是：按设备 ABI 顺序找对应拆分包 → universal 包 → 任意 apk。
+     */
+    fun pickApk(assets: List<ReleaseAsset>, abis: List<String>): ReleaseAsset? {
+        val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) && it.url.isNotBlank() }
+        if (apks.isEmpty()) return null
+        for (abi in abis) {
+            apks.firstOrNull { it.name.contains(abi, ignoreCase = true) }?.let { return it }
+        }
+        apks.firstOrNull { it.name.contains("universal", ignoreCase = true) }?.let { return it }
+        return apks.first()
+    }
+
+    /** 从文件名推断架构标签；x86_64 要排在 x86 前面，否则会被子串先命中 */
+    fun archOf(asset: ReleaseAsset?): String {
+        val n = asset?.name ?: return ""
+        return KNOWN_ABIS.firstOrNull { n.contains(it, ignoreCase = true) }
+            ?: if (n.contains("universal", ignoreCase = true)) "通用" else ""
+    }
+
+    private val KNOWN_ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
 
     /** "v1.3.0" / "V1.3.0" / "1.3.0" 统一成 "1.3.0" */
     fun normalize(raw: String): String = raw.trim().removePrefix("v").removePrefix("V").trim()

@@ -74,7 +74,7 @@ jobs:
 
       - name: 构建 Release（已签名）
         if: steps.keystore.outputs.signed == 'true'
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
 
       - name: 构建 Debug（无签名密钥时兜底）
         if: steps.keystore.outputs.signed != 'true'
@@ -83,28 +83,44 @@ jobs:
       - name: 整理产物
         id: apk
         run: |
-          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          set -euo pipefail
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            SRC="app/build/outputs/apk/release/app-release.apk"
-            OUT="glhub-${VERSION}.apk"
+            DIR="app/build/outputs/apk/release"
+            SUFFIX=""
           else
-            SRC="app/build/outputs/apk/debug/app-debug.apk"
-            OUT="glhub-${VERSION}-debug-unsigned.apk"
+            DIR="app/build/outputs/apk/debug"
+            SUFFIX="-debug-unsigned"
           fi
-          cp "$SRC" "$OUT"
-          sha256sum "$OUT" > "$OUT.sha256"
-          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          # 版本号以产物元数据为准，直接读 defaultConfig 会被变量赋值干扰
+          VERSION=$(jq -r '.elements[0].versionName' "$DIR/output-metadata.json")
+
+          mkdir -p out
+          # 每个 ABI 一个包 + 一个 universal 包，统一命名成 glhub-<版本>[-debug-unsigned]-<abi>.apk
+          for f in "$DIR"/*.apk; do
+            base=$(basename "$f" .apk)   # app-arm64-v8a-release
+            abi=${base#app-}
+            abi=${abi%-release}
+            abi=${abi%-debug}
+            cp "$f" "out/glhub-${VERSION}${SUFFIX}-${abi}.apk"
+          done
+
+          # AAB：上传 Google Play 用，Play 会按设备架构下发对应的 split
+          if [ -f app/build/outputs/bundle/release/app-release.aab ]; then
+            cp app/build/outputs/bundle/release/app-release.aab "out/glhub-${VERSION}.aab"
+          fi
+
+          (cd out && : > SHA256SUMS.txt
+           for f in *.apk; do sha256sum "$f" >> SHA256SUMS.txt; done
+           if [ -f "glhub-${VERSION}.aab" ]; then sha256sum "glhub-${VERSION}.aab" >> SHA256SUMS.txt; fi)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "signed=${{ steps.keystore.outputs.signed }}" >> "$GITHUB_OUTPUT"
-          ls -lh "$OUT"
+          ls -lh out
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
           name: glhub-apk
-          path: |
-            ${{ steps.apk.outputs.path }}
-            ${{ steps.apk.outputs.path }}.sha256
+          path: out/*
           if-no-files-found: error
           retention-days: 30
 
@@ -141,7 +157,17 @@ jobs:
           cat release-notes.md
           echo "" >> release-notes.md
           echo "---" >> release-notes.md
-          echo "安装包校验：见同名 \`.sha256\` 文件。" >> release-notes.md
+          echo "## 下载哪个包" >> release-notes.md
+          echo "" >> release-notes.md
+          echo "| 文件 | 适用设备 |" >> release-notes.md
+          echo "| --- | --- |" >> release-notes.md
+          echo "| \`glhub-${TAG}-arm64-v8a.apk\` | 2016 年后的绝大多数手机（推荐） |" >> release-notes.md
+          echo "| \`glhub-${TAG}-armeabi-v7a.apk\` | 早期 32 位 ARM 设备 |" >> release-notes.md
+          echo "| \`glhub-${TAG}-x86_64.apk\` / \`-x86.apk\` | x86 模拟器、部分平板与电视盒子 |" >> release-notes.md
+          echo "| \`glhub-${TAG}-universal.apk\` | 不确定架构时的通用包（含全部 ABI，略大） |" >> release-notes.md
+          echo "| \`glhub-${TAG}.aab\` | Google Play 上传用，Play 会按设备自动下发 |" >> release-notes.md
+          echo "" >> release-notes.md
+          echo "校验值见 \`SHA256SUMS.txt\`。应用内的「检查更新」会按设备架构自动选对应的包。" >> release-notes.md
           echo "> 非官方客户端，使用前请阅读 [免责声明](https://github.com/${GITHUB_REPOSITORY}/blob/main/DISCLAIMER.md)。" >> release-notes.md
 
       - name: 创建 GitHub Release
@@ -151,5 +177,6 @@ jobs:
           body_path: release-notes.md
           files: |
             *.apk
-            *.sha256
+            *.aab
+            SHA256SUMS.txt
           fail_on_unmatched_files: true

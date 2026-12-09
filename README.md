@@ -47,16 +47,25 @@
 
 ## 安装
 
-从 [Releases](https://github.com/geekrainy/glhub/releases) 下载 APK，或自行构建后安装：
+从 [Releases](https://github.com/geekrainy/glhub/releases) 下载对应架构的 APK：
+
+| 文件 | 适用设备 |
+| --- | --- |
+| `glhub-<版本>-arm64-v8a.apk` | 2016 年后的绝大多数手机（推荐） |
+| `glhub-<版本>-armeabi-v7a.apk` | 早期 32 位 ARM 设备 |
+| `glhub-<版本>-x86_64.apk` / `-x86.apk` | x86 模拟器、部分平板与电视盒子 |
+| `glhub-<版本>-universal.apk` | 不确定架构时的通用包，含全部 ABI |
+| `glhub-<版本>.aab` | 上传 Google Play 用，Play 按设备自动下发 |
 
 ```bash
-adb install -r glhub-1.3.0.apk
+# 按设备架构装对应的包，拿不准就用 universal
+adb install -r glhub-1.3.0-arm64-v8a.apk
 ```
 
 - 最低系统：Android 7.0（API 24）
 - 目标系统：Android 16（API 36，Google Play 从 2026-08-31 起要求的最低目标 API）
 - 包名：`com.geekrainy.glhub`
-- 体积约 12 MB，无原生 so 库
+- 体积约 11.4 MB；原生库只有一个 `libandroidx.graphics.path.so`（Compose 依赖带入，约 10 KB），所以各架构包体积差异很小，拆分主要是为了统一的发布流程与以后引入原生库
 - 应用图标素材（商店用 512 / 1024 PNG）见 [`artwork/`](artwork/)
 
 ## 构建
@@ -68,10 +77,14 @@ adb install -r glhub-1.3.0.apk
 echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 # 2. 编译（仓库已带 Gradle Wrapper 8.13）
-./gradlew assembleDebug        # 输出 app/build/outputs/apk/debug/
-./gradlew assembleRelease      # 输出 app/build/outputs/apk/release/
-./gradlew testDebugUnitTest    # 单元测试（解析 7 个 + 版本比较 5 个，用真实页面样本与纯逻辑）
+./gradlew assembleDebug        # 输出 app/build/outputs/apk/debug/：每个 ABI 一个包 + universal
+./gradlew assembleRelease      # 输出 app/build/outputs/apk/release/：同上
+./gradlew bundleRelease        # 输出 AAB：app/build/outputs/bundle/release/
+./gradlew collectDist          # 汇总到 dist/，文件名带版本号与架构
+./gradlew testDebugUnitTest    # 单元测试（解析 7 个 + 版本比较 5 个 + 资产挑选 3 个）
 ```
+
+产物按 ABI 拆分（`splits.abi`）：`armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64` 各一个包，另加一个 `universal` 兜底包。每个拆分包只包含自己架构的 `.so`，系统只会安装匹配的包，装错了会直接报 `INSTALL_FAILED_NO_MATCHING_ABIS`。四个分包与通用包共用同一个签名证书，可互相覆盖升级。
 
 release 签名读取根目录的 `keystore.properties`（该文件与 `.jks` 均不入库，需自备）：
 
@@ -90,9 +103,9 @@ keyPassword=...
 
 | 触发 | 行为 |
 | --- | --- |
-| push 到 `main` / 任意 PR | 跑解析层单元测试 → 构建 → 上传 `glhub-apk` artifact（保留 30 天） |
+| push 到 `main` / 任意 PR | 跑解析层单元测试 → 构建 → 上传 `glhub-apk` artifact（各 ABI 包 + universal + AAB，保留 30 天） |
 | 手动 `workflow_dispatch` | 同上，可在 Actions 页面点按钮触发 |
-| 推送 `v*` 标签 | 构建 → 自动创建 GitHub Release，附带 APK、`.sha256` 与从 `CHANGELOG.md` 提取的发布说明 |
+| 推送 `v*` 标签 | 构建 → 自动创建 GitHub Release，附带各 ABI APK、AAB、`SHA256SUMS.txt` 与从 `CHANGELOG.md` 提取的发布说明 |
 
 > 发版后客户端即可在「我的 → 检查更新」里发现该版本：更新检测读的正是本仓库的 `releases/latest`。
 
@@ -146,7 +159,7 @@ app/src/main/java/com/geekrainy/glhub/
 - **编码**：站点 `Content-Type` 声明 UTF-8，但模板 `meta` 里写的是 GBK，客户端以响应头为准并做多编码尝试与替换字符检测。
 - **图片**：附件与头像有防盗链/需登录，Coil 复用同一 OkHttp 实例，自动携带 Cookie 与 `Referer: https://gaoloumi.cc/`。
 - **底栏固定**：使用单一参数化路由 `pin/{fid}` + `navArgument`。若按板块动态注册 `composable("pin/$fid")`，导航图会在固定瞬间重建并把页面弹回首页。
-- **更新检测**：GET `https://api.github.com/repos/geekrainy/glhub/releases/latest`（带 `User-Agent`，否则 403），取 `tag_name` 与 `assets[].browser_download_url`；版本号去掉 `v` 前缀后按数字段比较，预发布与构建元数据后缀不参与比较。接口返回 404 表示还没有 Release，在界面上显示「仓库暂无发布版本」而不是报错。地址可通过 `RELEASE_API` 编译期常量替换。
+- **更新检测**：GET `https://api.github.com/repos/geekrainy/glhub/releases/latest`（带 `User-Agent`，否则 403），取 `tag_name` 与 `assets[].browser_download_url`；Release 会同时挂四个架构包和一个通用包，客户端按 `Build.SUPPORTED_ABIS` 顺序匹配文件名里的架构，匹配不到才回退 `universal`；版本号去掉 `v` 前缀后按数字段比较，预发布与构建元数据后缀不参与比较。接口返回 404 表示还没有 Release，在界面上显示「仓库暂无发布版本」而不是报错。地址可通过 `RELEASE_API` 编译期常量替换。
 
 ## 已知限制
 

@@ -1,6 +1,7 @@
 package com.geekrainy.glhub
 
 import com.geekrainy.glhub.data.ReleaseApi
+import com.geekrainy.glhub.data.ReleaseAsset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,5 +46,63 @@ class UpdateTest {
         // 后缀（beta / rc）只比较数字段，不会把预发布当成新版本号异常
         assertEquals(0, ReleaseApi.compare("1.3.0+20260101", "1.3.0"))
         assertEquals(0, ReleaseApi.compare("1.3.0-rc1", "1.3.0"))
+    }
+
+    // ---------------- 按 ABI 拆分包的挑选 ----------------
+
+    private fun assets(vararg names: String): List<ReleaseAsset> =
+        names.map { ReleaseAsset(it, "https://example.com/$it", 1024) }
+
+    private val allApks = assets(
+        "glhub-1.4.0-arm64-v8a.apk",
+        "glhub-1.4.0-armeabi-v7a.apk",
+        "glhub-1.4.0-x86.apk",
+        "glhub-1.4.0-x86_64.apk",
+        "glhub-1.4.0-universal.apk",
+        "glhub-1.4.0-universal.apk.sha256",
+        "glhub-1.4.0.aab",
+    )
+
+    @Test
+    fun picksApkMatchingDeviceAbi() {
+        // 主流 64 位手机
+        assertEquals(
+            "glhub-1.4.0-arm64-v8a.apk",
+            ReleaseApi.pickApk(allApks, listOf("arm64-v8a", "armeabi-v7a"))?.name
+        )
+        // 老 32 位设备，不能误命中 arm64
+        assertEquals(
+            "glhub-1.4.0-armeabi-v7a.apk",
+            ReleaseApi.pickApk(allApks, listOf("armeabi-v7a"))?.name
+        )
+        // 模拟器
+        assertEquals(
+            "glhub-1.4.0-x86_64.apk",
+            ReleaseApi.pickApk(allApks, listOf("x86_64", "x86"))?.name
+        )
+        assertEquals("glhub-1.4.0-x86.apk", ReleaseApi.pickApk(allApks, listOf("x86"))?.name)
+    }
+
+    @Test
+    fun fallsBackToUniversalThenAnyApk() {
+        // 设备 ABI 一个都不匹配时，退到通用包
+        assertEquals(
+            "glhub-1.4.0-universal.apk",
+            ReleaseApi.pickApk(allApks, listOf("mips"))?.name
+        )
+        // 没有通用包时，退到第一个 apk，且不会选中 .sha256 / .aab
+        val onlyArm = assets("glhub-1.4.0-arm64-v8a.apk", "glhub-1.4.0.aab")
+        assertEquals("glhub-1.4.0-arm64-v8a.apk", ReleaseApi.pickApk(onlyArm, emptyList())?.name)
+        assertEquals(null, ReleaseApi.pickApk(assets("glhub-1.4.0.aab"), emptyList()))
+    }
+
+    @Test
+    fun labelsArchForDisplay() {
+        assertEquals("arm64-v8a", ReleaseApi.archOf(allApks[0]))
+        assertEquals("armeabi-v7a", ReleaseApi.archOf(allApks[1]))
+        // x86_64 不能被 x86 抢先命中
+        assertEquals("x86_64", ReleaseApi.archOf(allApks[3]))
+        assertEquals("通用", ReleaseApi.archOf(allApks[4]))
+        assertEquals("", ReleaseApi.archOf(null))
     }
 }

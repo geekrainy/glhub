@@ -327,7 +327,8 @@ private fun UpdateDialog(
                 if (info.apkSize > 0) {
                     Spacer(Modifier.size(8.dp))
                     Text(
-                        "安装包 ${formatSize(info.apkSize)}",
+                        "安装包 ${formatSize(info.apkSize)}" +
+                            if (info.apkArch.isNotBlank()) " · ${info.apkArch} 版" else "",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.outline
                     )
