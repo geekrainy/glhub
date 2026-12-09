@@ -125,17 +125,28 @@ class ForumApi(private val http: Http, private val store: Store) {
 
     // ---------------- 回帖 ----------------
 
-    suspend fun reply(fid: Int, tid: Long, message: String): ActionResult = withContext(Dispatchers.IO) {
+    /**
+     * 回帖。[repPid] 非空表示「回复某一层楼」：Discuz 用 `reppost` 参数指定被回复的楼层，
+     * 提交时 URL 与表单里都要带上。
+     */
+    suspend fun reply(
+        fid: Int,
+        tid: Long,
+        message: String,
+        repPid: Long? = null,
+    ): ActionResult = withContext(Dispatchers.IO) {
         if (message.isBlank()) return@withContext ActionResult(false, "回复内容不能为空")
         if (store.login == null) return@withContext ActionResult(false, "请先登录后再回帖")
         val fh = ensureFormhash(tid, fid) ?: return@withContext ActionResult(false, "无法获取 formhash，请重新打开帖子")
         val res = http.post(
-            "forum.php?mod=post&action=reply&fid=$fid&tid=$tid&replysubmit=yes&mobile=2",
-            mapOf(
-                "formhash" to fh,
-                "message" to message,
-                "posttime" to (System.currentTimeMillis() / 1000).toString(),
-            ),
+            "forum.php?mod=post&action=reply&fid=$fid&tid=$tid&replysubmit=yes&mobile=2" +
+                (repPid?.let { "&reppost=$it" } ?: ""),
+            buildMap {
+                put("formhash", fh)
+                put("message", message)
+                put("posttime", (System.currentTimeMillis() / 1000).toString())
+                if (repPid != null) put("reppost", repPid.toString())
+            },
             referer = "forum.php?mod=viewthread&tid=$tid&mobile=2",
         )
         if (Parser.uidOf(res.doc) == 0L) return@withContext ActionResult(false, "登录态已失效，请重新登录")

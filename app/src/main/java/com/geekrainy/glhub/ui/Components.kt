@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -545,8 +546,15 @@ fun PostBody(
 
                 is Seg.Image -> {
                     val ctx = LocalContext.current
-                    val request = remember(seg.url) {
-                        ImageRequest.Builder(ctx).data(seg.url).crossfade(true).build()
+                    // 加载失败后点一下重试：换一个新的内存缓存 key，让 Coil 重新发请求
+                    //（失败结果不会被缓存，但同一个 model 不会重新请求，必须让 model 变化）
+                    var retry by remember(seg.url) { mutableIntStateOf(0) }
+                    val request = remember(seg.url, retry) {
+                        ImageRequest.Builder(ctx)
+                            .data(seg.url)
+                            .crossfade(true)
+                            .memoryCacheKey(if (retry == 0) null else "${seg.url}#retry$retry")
+                            .build()
                     }
                     SubcomposeAsyncImage(
                         model = request,
@@ -559,7 +567,7 @@ fun PostBody(
                             .clickable { onImageClick(seg.url) },
                         // 加载中给一块闪动骨架，而不是一片空白（论坛图片通常几百 KB，弱网下要等好几秒）
                         loading = { ImageSkeleton(Modifier.fillMaxWidth().height(180.dp)) },
-                        error = { ImageFailedBox() },
+                        error = { ImageFailedBox(onRetry = { retry++ }) },
                         success = { SubcomposeAsyncImageContent() },
                     )
                 }
@@ -591,21 +599,30 @@ fun ImageSkeleton(modifier: Modifier = Modifier) {
     )
 }
 
-/** 图片加载失败（403、图挂了、游客看不了）时的占位 */
+/** 图片加载失败（403、图挂了、游客看不了）时的占位，点一下重新加载 */
 @Composable
-private fun ImageFailedBox() {
+private fun ImageFailedBox(onRetry: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(120.dp)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onRetry),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            "图片加载失败",
-            fontSize = GlhubText.meta,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "图片加载失败",
+                fontSize = GlhubText.meta,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "点击重试",
+                fontSize = GlhubText.tag,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 

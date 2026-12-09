@@ -138,4 +138,47 @@ class ParserTest {
         val uid = Parser.uidOf(d)
         assertEquals(0L, uid)
     }
+
+    /**
+     * 登录后每层楼末尾会带一个「回复」入口，它不是正文内容。
+     * 这里用一份最小 HTML 覆盖两种形态：按钮节点（id=replybtn_xxx / 指向 action=reply 的链接）
+     * 要被整块摘掉；摘不干净、只剩文字的「回复」也不能留在正文末尾。
+     */
+    @Test
+    fun `楼层末尾的回复按钮不进正文`() {
+        val html = """
+            <html><body>
+            <div class="bus_replybd plc cl" id="pid1001">
+              <div class="display">
+                <ul class="authi"><li><b><a href="home.php?mod=space&amp;uid=1">网友A</a></b></li>
+                  <li class="grey rela"><em class="bus_fr">2层</em>2026-1-1 10:00</li></ul>
+                <div class="message">
+                  正文第一段<br />
+                  <a href="forum.php?mod=post&amp;action=reply&amp;fid=1&amp;tid=2&amp;reppost=1001"
+                     id="replybtn_1001">回复</a>
+                </div>
+              </div>
+            </div>
+            <div class="bus_replybd plc cl" id="pid1002">
+              <div class="display">
+                <ul class="authi"><li><b><a href="home.php?mod=space&amp;uid=2">网友B</a></b></li>
+                  <li class="grey rela"><em class="bus_fr">3层</em>2026-1-1 11:00</li></ul>
+                <div class="message">
+                  欢迎大家多多回复<br />
+                  回复
+                </div>
+              </div>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val d = Parser.threadDetail(Jsoup.parse(html, "https://gaoloumi.cc/"), 2)
+        assertEquals(2, d.posts.size)
+        val texts = d.posts.map { p -> p.segments.filterIsInstance<Seg.Text>().joinToString("\n") { it.text } }
+        println("texts=$texts")
+        // 1. 按钮节点整块摘掉
+        assertEquals("正文第一段", texts[0])
+        // 2. 按钮节点摘不干净、只剩文字的「回复」由文字兜底去掉；
+        //    正文里本来就有的「回复」两个字（正常句子）不能被误删
+        assertEquals("欢迎大家多多回复", texts[1])
+    }
 }

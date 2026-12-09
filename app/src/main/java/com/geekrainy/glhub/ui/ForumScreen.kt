@@ -62,6 +62,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.geekrainy.glhub.data.SortMode
 import com.geekrainy.glhub.data.ThreadItem
@@ -82,8 +84,21 @@ fun ForumScreen(
     pinned: Boolean = false,
     /** 已知的板块名，用于首屏立刻显示标题 */
     initialName: String = "",
+    /**
+     * ViewModel 挂在哪个 owner 上。
+     *
+     * 默认挂在导航条目上：条目被弹出时 ViewModel 一起清掉，下次进来重新加载。
+     * 固定板块传 Activity 进来——底栏切换会把固定板块的条目弹掉再重建，
+     * 挂在 Activity 上才能让列表数据、筛选条件、滚动位置都留着，切回来不重新请求。
+     */
+    vmOwner: ViewModelStoreOwner? = null,
 ) {
-    val vm: ForumVm = viewModel(key = "forum-$fid", factory = appVm { ForumVm(it, fid, initialName) })
+    val owner = vmOwner ?: checkNotNull(LocalViewModelStoreOwner.current)
+    val vm: ForumVm = viewModel(
+        viewModelStoreOwner = owner,
+        key = "forum-$fid",
+        factory = appVm { ForumVm(it, fid, initialName) },
+    )
     val repo = rememberRepo()
     val subs by repo.subs.collectAsState()
     val pinnedIds by repo.pinned.collectAsState()

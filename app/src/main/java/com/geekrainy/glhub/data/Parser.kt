@@ -221,6 +221,12 @@ object Parser {
         val root = msg.clone()
         root.select("i.pstatus, script, style, div.bus_box").remove()
         root.select("div.attach_nopermission, div.attach_nopermission_bottom").remove()
+        // 登录后每层楼末尾会带一个「回复」入口（跳到该层的回帖页），它不是正文内容：
+        // 按钮本身（id=replybtn_xxx / 指向 action=reply 的链接 / 内嵌的快速回帖表单）先整块摘掉，
+        // 剩下没摘干净的再由 stripTrailingReplyButton() 按文字兜底。
+        root.select(
+            "[id^=replybtn], a[href*=action=reply], form, .fastpost, .bus_replybtn, .replybtn, .bus_reply"
+        ).remove()
         val segs = mutableListOf<Seg>()
         val buf = StringBuilder()
 
@@ -270,6 +276,21 @@ object Parser {
         }
         walk(root)
         flush()
+        return stripTrailingReplyButton(segs)
+    }
+
+    /**
+     * 兜底：正文最后一个文本片段如果以单独成行的「回复」结尾，说明回帖按钮的文字被解析进来了，去掉。
+     *
+     * 要求「回复」前面必须是空白、换行或整段就只有这两个字——「欢迎回复」这种正常句子不受影响。
+     */
+    private fun stripTrailingReplyButton(segs: MutableList<Seg>): List<Seg> {
+        val idx = segs.indexOfLast { it is Seg.Text }
+        if (idx < 0) return segs
+        val t = (segs[idx] as Seg.Text).text
+        val stripped = t.replace(Regex("(?:^|\\s)回复$"), "").trimEnd()
+        if (stripped == t) return segs
+        if (stripped.isBlank()) segs.removeAt(idx) else segs[idx] = Seg.Text(stripped)
         return segs
     }
 

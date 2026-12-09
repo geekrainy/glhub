@@ -5,17 +5,32 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,9 +44,6 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,6 +53,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,12 +63,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -119,6 +138,9 @@ private fun AppRoot() {
     val repo = rememberRepo()
     // 底栏模糊的捕获源：贴在 NavHost 上，底栏从这个状态里取「背后」的内容做模糊
     val hazeState = rememberHazeState()
+    // 固定板块的 ViewModel 挂在 Activity 上：底栏切换会把它的导航条目弹掉重建，
+    // 挂在条目上就会连数据一起丢（切回来又重新请求、滚动位置也回顶）。
+    val activityOwner = LocalViewModelStoreOwner.current
     val subs by repo.subs.collectAsState()
     val pinnedIds by repo.pinned.collectAsState()
     val entry by nav.currentBackStackEntryAsState()
@@ -173,50 +195,17 @@ private fun AppRoot() {
         bottomBar = {
             if (showBar) {
                 HazeBottomBar(hazeState) {
-                    tabs.forEach { tab ->
-                        val selected = isSelected(tab)
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { nav.goTab(tab.route) },
-                            icon = {
-                                val glyph = tab.glyph
-                                val icon = if (selected) tab.activeIcon else tab.icon
-                                when {
-                                    glyph != null -> Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (selected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.surfaceVariant
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            glyph,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    icon != null -> Icon(icon, contentDescription = tab.label)
-                                }
-                            },
-                            label = {
-                                Text(
-                                    tab.label,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                            )
-                        )
-                    }
+                    val selectedIndex = tabs.indexOfFirst { isSelected(it) }
+                    GlhubNavBar(
+                        tabs = tabs,
+                        selectedIndex = selectedIndex,
+                        onSelect = { index ->
+                            // 已经在这个标签上就什么都不做：不再重新导航，
+                            // 页面不会被重建（也就不会重新请求、不会丢浏览状态），
+                            // 也不会再触发一次进场动画
+                            if (index != selectedIndex) nav.goTab(tabs[index].route)
+                        },
+                    )
                 }
             }
         }
@@ -232,7 +221,14 @@ private fun AppRoot() {
             NavHost(
                 navController = nav,
                 startDestination = "index",
-                modifier = navModifier.hazeSource(hazeState)
+                modifier = navModifier.hazeSource(hazeState),
+                // 页面切换统一淡入淡出。sizeTransform 显式关掉：
+                // 默认的尺寸动画会把新页面从左上角一点点「长」出来，观感很怪
+                enterTransition = { fadeIn(tween(220)) },
+                exitTransition = { fadeOut(tween(180)) },
+                popEnterTransition = { fadeIn(tween(220)) },
+                popExitTransition = { fadeOut(tween(180)) },
+                sizeTransform = { null },
             ) {
             composable("index") {
                 ForumIndexScreen(onOpenForum = { fid -> nav.navigate("forum/$fid") })
@@ -262,6 +258,7 @@ private fun AppRoot() {
                     fid = fid,
                     pinned = true,
                     initialName = forums.firstOrNull { it.fid == fid }?.name.orEmpty(),
+                    vmOwner = activityOwner,
                     onBack = {},
                     onOpenThread = { tid -> nav.navigate("thread/$tid") },
                     onOpenForum = { f -> nav.navigate("forum/$f") },
@@ -318,7 +315,7 @@ private fun AppRoot() {
  * 沉浸式底栏：内容从底栏下方穿过，底栏由三层叠起来——
  * 1. 模糊层：把背后的列表内容做高斯模糊（haze，Android 12+ 用 RenderEffect）；
  * 2. 渐变层：从透明渐变到表面色，做出「由虚到实」的过渡并保证图标可读；
- * 3. 图标层：透明底的 NavigationBar。
+ * 3. 图标层：透明底的 [GlhubNavBar]（指示器左右滑动）。
  *
  * 注意：不要用 haze 的 mask 参数做渐变——带 mask 时它会退回不带模糊的降级实现，
  * 所以渐变交给上面独立的渐变层做。
@@ -326,7 +323,7 @@ private fun AppRoot() {
 @Composable
 private fun HazeBottomBar(
     hazeState: HazeState,
-    content: @Composable RowScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val surface = MaterialTheme.colorScheme.surface
     Box(Modifier.fillMaxWidth()) {
@@ -355,10 +352,157 @@ private fun HazeBottomBar(
                     )
                 )
         )
-        NavigationBar(
-            containerColor = Color.Transparent,
-            tonalElevation = 0.dp,
-            content = content,
+        content()
+    }
+}
+
+/** 底栏几何与 Material3 的 NavigationBar 保持一致：80dp 高、64×32 的指示器、图标 24dp */
+private val NavBarHeight = 80.dp
+private val NavIndicatorWidth = 64.dp
+private val NavIndicatorHeight = 32.dp
+private val NavIndicatorTop = 12.dp
+private val NavIndicatorToLabel = 4.dp
+
+/**
+ * 底栏标签栏。
+ *
+ * 高亮指示器只有**一个**，画在所有标签的下面：切换标签时它在两个槽位之间左右滑动，
+ * 而不是 Material3 默认的「旧指示器原地淡出、新指示器原地展开」。
+ * 图标与文字颜色跟着选中态做颜色过渡。
+ */
+@Composable
+private fun GlhubNavBar(
+    tabs: List<Tab>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val density = LocalDensity.current
+    var barWidth by remember { mutableIntStateOf(0) }
+    val indicatorWidthPx = with(density) { NavIndicatorWidth.roundToPx() }
+    val indicatorTopPx = with(density) { NavIndicatorTop.roundToPx() }
+    val count = tabs.size
+
+    // 每个标签等宽，指示器按「选中项的槽位 + 居中偏移」算 x，切换时在槽位之间滑动
+    val indicatorX by animateFloatAsState(
+        targetValue = if (barWidth > 0 && count > 0) {
+            val slot = barWidth.toFloat() / count
+            slot * selectedIndex.coerceAtLeast(0) + (slot - indicatorWidthPx) / 2f
+        } else {
+            0f
+        },
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "nav-indicator",
+    )
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(
+                WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+            )
+    ) {
+        if (barWidth > 0 && selectedIndex >= 0) {
+            Box(
+                Modifier
+                    .offset { IntOffset(indicatorX.roundToInt(), indicatorTopPx) }
+                    .size(NavIndicatorWidth, NavIndicatorHeight)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(NavBarHeight)
+                .onSizeChanged { barWidth = it.width }
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                GlhubNavItem(
+                    tab = tab,
+                    selected = index == selectedIndex,
+                    onClick = { onSelect(index) },
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlhubNavItem(
+    tab: Tab,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val iconColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "nav-icon",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "nav-label",
+    )
+    val glyphBg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.surfaceVariant,
+        animationSpec = tween(200),
+        label = "nav-glyph",
+    )
+    val glyphFg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(200),
+        label = "nav-glyph-fg",
+    )
+
+    Column(
+        modifier = modifier.selectable(
+            selected = selected,
+            onClick = onClick,
+            role = Role.Tab,
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(NavIndicatorTop))
+        // 这一格与指示器同尺寸，图标居中，指示器滑动时正好垫在图标下面
+        Box(
+            Modifier.size(NavIndicatorWidth, NavIndicatorHeight),
+            contentAlignment = Alignment.Center
+        ) {
+            val glyph = tab.glyph
+            val icon = if (selected) tab.activeIcon else tab.icon
+            when {
+                glyph != null -> Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(glyphBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(glyph, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = glyphFg)
+                }
+                icon != null -> Icon(
+                    icon,
+                    contentDescription = tab.label,
+                    tint = iconColor,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(NavIndicatorToLabel))
+        Text(
+            tab.label,
+            fontSize = 10.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = labelColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

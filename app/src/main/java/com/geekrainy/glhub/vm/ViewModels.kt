@@ -491,7 +491,8 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
         return added
     }
 
-    fun reply(text: String = replyText, onDone: () -> Unit = {}) {
+    /** [repPid] 非空表示回复某一层楼（长按楼层卡片 → 回帖） */
+    fun reply(text: String = replyText, repPid: Long? = null, onDone: () -> Unit = {}) {
         val d = detail ?: return
         if (posting) return
         if (text.isBlank()) {
@@ -504,7 +505,7 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
         }
         posting = true
         viewModelScope.launch {
-            val r = repo.api.reply(fid, tid, text.trim())
+            val r = repo.api.reply(fid, tid, text.trim(), repPid)
             posting = false
             toast = r.message
             if (r.ok) {

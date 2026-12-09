@@ -1,7 +1,14 @@
 package com.geekrainy.glhub.ui
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +35,9 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.BottomSheetDefaults
@@ -60,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -68,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.geekrainy.glhub.data.PostItem
+import com.geekrainy.glhub.data.Seg
 import com.geekrainy.glhub.vm.ThreadVm
 import com.geekrainy.glhub.vm.appVm
 import kotlinx.coroutines.delay
@@ -118,6 +129,10 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
     var jumpOpen by remember { mutableStateOf(false) }
     /** 正在全屏查看的图片地址；null 表示没打开看图 */
     var viewerUrl by remember { mutableStateOf<String?>(null) }
+    /** 长按楼层卡片弹出的操作面板：null 表示没打开 */
+    var actionPost by remember { mutableStateOf<PostItem?>(null) }
+    /** 回帖目标楼层：null 表示普通回帖（回复主帖），非空表示回复这一层 */
+    var replyTarget by remember { mutableStateOf<PostItem?>(null) }
 
     // 切到倒序时，若这篇帖子有多页且末页还没加载，直接跳到末页——倒序的意义就是先看最新
     val onToggleDesc: (Boolean) -> Unit = { next ->
@@ -157,7 +172,10 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { replyOpen = true },
+                onClick = {
+                    replyTarget = null
+                    replyOpen = true
+                },
                 shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -209,7 +227,11 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                             key = { _, e -> e.post.pid },
                             contentType = { _, _ -> "post" },
                         ) { _, entry ->
-                            PostCard(entry.post, onImageClick = { viewerUrl = it })
+                            PostCard(
+                                entry.post,
+                                onImageClick = { viewerUrl = it },
+                                onLongPress = { actionPost = it },
+                            )
                         }
 
                         item {
@@ -245,6 +267,8 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
             posting = vm.posting,
             text = vm.replyText,
             focus = inputFocus,
+            target = replyTarget,
+            onClearTarget = { replyTarget = null },
             onTextChange = { vm.replyText = it },
             onLogin = {
                 replyOpen = false
@@ -252,7 +276,7 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
             },
             onDismiss = { replyOpen = false },
             onSend = {
-                vm.reply(vm.replyText) {
+                vm.reply(vm.replyText, replyTarget?.pid) {
                     replyOpen = false
                     scope.launch {
                         delay(400)
@@ -271,6 +295,30 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
             delay(320)
             runCatching { inputFocus.requestFocus() }
         }
+    }
+
+    // 长按楼层卡片弹出的操作面板
+    actionPost?.let { post ->
+        PostActionSheet(
+            post = post,
+            loggedIn = login != null,
+            onCopy = {
+                actionPost = null
+                val text = post.plainText()
+                if (text.isBlank()) {
+                    ctx.toast("这条楼层没有可复制的内容")
+                } else {
+                    ctx.copyToClipboard("帖子内容", text)
+                    ctx.toast("已复制到剪贴板")
+                }
+            },
+            onReply = {
+                actionPost = null
+                replyTarget = post
+                replyOpen = true
+            },
+            onDismiss = { actionPost = null },
+        )
     }
 
     if (jumpOpen && detail != null) {
@@ -419,8 +467,35 @@ private fun OrderChip(desc: Boolean, onToggle: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun PostCard(post: PostItem, onImageClick: (String) -> Unit = {}) {
-    GlhubCard {
+private fun PostCard(
+    post: PostItem,
+    onImageClick: (String) -> Unit = {},
+    onLongPress: (PostItem) -> Unit = {},
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    // 按住时卡片先缩下去、松手弹回来——长按有操作菜单，需要一个「按住了」的确认反馈
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.972f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "post-press",
+    )
+    GlhubCard(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {},
+                onLongClick = { onLongPress(post) },
+            )
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(post.avatar, post.author, 36)
             Spacer(Modifier.width(10.dp))
@@ -464,6 +539,8 @@ private fun ReplySheet(
     posting: Boolean,
     text: String,
     focus: FocusRequester,
+    target: PostItem?,
+    onClearTarget: () -> Unit,
     onTextChange: (String) -> Unit,
     onLogin: () -> Unit,
     onDismiss: () -> Unit,
@@ -497,12 +574,50 @@ private fun ReplySheet(
                 }
                 Spacer(Modifier.height(8.dp))
             } else {
+                if (target != null) {
+                    // 回复某一层楼时先说清楚回复的是谁，点 × 可以退回普通回帖
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Reply,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "回复 ${target.floor ?: "该楼层"} · ${target.author}",
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = onClearTarget, modifier = Modifier.size(24.dp)) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "改为普通回帖",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.Bottom) {
                     OutlinedTextField(
                         value = text,
                         onValueChange = onTextChange,
                         modifier = Modifier.weight(1f).focusRequester(focus),
-                        placeholder = { Text("我也说一句…", fontSize = 13.sp) },
+                        placeholder = {
+                            Text(
+                                if (target != null) "回复 ${target.floor ?: "该楼层"}…" else "我也说一句…",
+                                fontSize = 13.sp
+                            )
+                        },
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
                         shape = RoundedCornerShape(16.dp),
                         maxLines = 6,
@@ -539,4 +654,101 @@ private fun ReplySheet(
             }
         }
     }
+}
+
+/**
+ * 长按楼层卡片弹出的操作面板：复制内容 / 回帖。
+ *
+ * 未登录时「回帖」仍可点，点了会进回复面板，由回复面板提示登录——不去拦在菜单这一层。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PostActionSheet(
+    post: PostItem,
+    loggedIn: Boolean,
+    onCopy: () -> Unit,
+    onReply: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 10.dp)
+        ) {
+            Text(
+                listOfNotNull(post.floor, post.author).joinToString("  ·  "),
+                fontSize = 12.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 6.dp)
+            )
+            PostActionRow(
+                icon = Icons.Outlined.ContentCopy,
+                text = "复制内容",
+                onClick = onCopy,
+            )
+            PostActionRow(
+                icon = Icons.AutoMirrored.Filled.Reply,
+                text = "回帖",
+                hint = if (loggedIn) "回复这一层" else "需要先登录",
+                onClick = onReply,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PostActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    hint: String? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(text, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+        if (hint != null) {
+            Spacer(Modifier.weight(1f))
+            Text(hint, fontSize = 12.sp, color = metaColor())
+        }
+    }
+}
+
+/** 楼层正文转成纯文本：文字、引用原样保留，图片给地址 */
+private fun PostItem.plainText(): String = segments.joinToString("\n") { seg ->
+    when (seg) {
+        is Seg.Text -> seg.text
+        is Seg.Quote -> seg.text
+        is Seg.Image -> seg.url
+    }
+}.trim()
+
+private fun android.content.Context.copyToClipboard(label: String, text: String) {
+    val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
 }
