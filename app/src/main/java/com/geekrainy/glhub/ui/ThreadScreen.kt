@@ -2,6 +2,7 @@ package com.geekrainy.glhub.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,8 +28,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,10 +48,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,12 +60,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -101,26 +101,38 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
     // 未登录 → 已登录：重新拉一次帖子，把游客看不到的图片、附件显示出来
     LaunchedEffect(login) { vm.onLoginChanged(login != null) }
 
+    // 页码变化后回到顶部：翻页、跳页、以及「倒序时自动翻到末页」都会走这里
     val detail = vm.detail
+    LaunchedEffect(detail?.page) {
+        if ((detail?.page ?: 1) != 1) runCatching { listState.scrollToItem(0) }
+    }
+
+    // 回复倒序：跨帖子记住，最新回复排在最上面
+    val desc by repo.threadDesc.collectAsState()
+    // 回帖渲染顺序：倒序时整页反着排，最新回复在最上面
+    val shownPosts = detail?.let { if (desc) it.posts.asReversed() else it.posts }.orEmpty()
+    var jumpOpen by remember { mutableStateOf(false) }
+
+    // 切到倒序时，若这篇帖子有多页且不在末页，直接跳到末页——倒序的意义就是先看最新
+    val onToggleDesc: (Boolean) -> Unit = { next ->
+        repo.setThreadDesc(next)
+        val d = detail
+        if (next && d != null && d.totalPages > 1 && d.page != d.totalPages) {
+            vm.goPage(d.totalPages)
+            ctx.toast("已切到倒序，并跳到最后一页")
+        }
+        scope.launch {
+            delay(120)
+            runCatching { listState.scrollToItem(0) }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("帖子", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        if (!detail?.crumbs.isNullOrEmpty()) {
-                            Text(
-                                detail!!.crumbs.joinToString(" › ") { it.name },
-                                fontSize = 10.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                },
+            GlhubTopBar(
+                title = "帖子",
+                subtitle = detail?.crumbs?.takeIf { it.isNotEmpty() }?.joinToString(" › ") { it.name },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -139,8 +151,7 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                     IconButton(onClick = { vm.load(detail?.page ?: 1, true) }) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                }
             )
         },
         bottomBar = {},
@@ -167,7 +178,7 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                 detail == null -> EmptyBox("没有内容")
                 else -> LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     item {
@@ -175,6 +186,7 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            shadowElevation = 1.dp,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
                         ) {
                             Column(Modifier.padding(14.dp)) {
@@ -184,17 +196,22 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                                     fontWeight = FontWeight.Bold,
                                     lineHeight = 25.sp
                                 )
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(9.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Tag("${detail.replies ?: "0"} 回复", MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(6.dp))
                                     Tag("${detail.views ?: "0"} 浏览", MaterialTheme.colorScheme.tertiary)
-                                    Spacer(Modifier.weight(1f))
-                                    Text(
-                                        "第 ${detail.page}/${detail.totalPages} 页",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.outline
+                                }
+                                Spacer(Modifier.height(11.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    // 页码即跳页入口：点开可以输页码，也能一步到首页/末页
+                                    PageChip(
+                                        current = detail.page,
+                                        total = detail.totalPages,
+                                        onClick = if (detail.totalPages > 1) ({ jumpOpen = true }) else null
                                     )
+                                    Spacer(Modifier.weight(1f))
+                                    OrderChip(desc = desc, onToggle = onToggleDesc)
                                 }
                             }
                         }
@@ -213,9 +230,9 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                         }
                     }
 
-                    itemsIndexed(detail.posts, key = { _, p -> p.pid }) { index, post ->
+                    itemsIndexed(shownPosts, key = { _, p -> p.pid }) { index, post ->
                         PostCard(post)
-                        if (index != detail.posts.lastIndex) HLine(startIndent = 16.dp)
+                        if (index != shownPosts.lastIndex) HLine(startIndent = 16.dp)
                     }
 
                     item {
@@ -230,7 +247,12 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                                 onNext = {
                                     vm.goPage(detail.page + 1)
                                     scope.launch { listState.animateScrollToItem(0) }
-                                }
+                                },
+                                onJump = { jumpOpen = true },
+                                onLast = {
+                                    vm.goPage(detail.totalPages)
+                                    scope.launch { listState.animateScrollToItem(0) }
+                                },
                             )
                             Spacer(Modifier.height(6.dp))
                             if (vm.loading) {
@@ -263,8 +285,13 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                     replyOpen = false
                     scope.launch {
                         delay(400)
-                        val n = listState.layoutInfo.totalItemsCount
-                        if (n > 0) listState.animateScrollToItem(n - 1)
+                        if (desc) {
+                            // 倒序时新回复在最上面
+                            runCatching { listState.scrollToItem(0) }
+                        } else {
+                            val n = listState.layoutInfo.totalItemsCount
+                            if (n > 0) listState.animateScrollToItem(n - 1)
+                        }
                     }
                 }
             },
@@ -274,6 +301,81 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
             delay(320)
             runCatching { inputFocus.requestFocus() }
         }
+    }
+
+    if (jumpOpen && detail != null) {
+        JumpPageDialog(
+            current = detail.page,
+            total = detail.totalPages,
+            onDismiss = { jumpOpen = false },
+            onGo = { target ->
+                jumpOpen = false
+                if (target != detail.page) {
+                    vm.goPage(target)
+                    scope.launch { listState.animateScrollToItem(0) }
+                }
+            },
+        )
+    }
+}
+
+/** 页码胶囊：点开就是跳页弹窗 */
+@Composable
+private fun PageChip(current: Int, total: Int, onClick: (() -> Unit)?) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(accent.copy(alpha = 0.10f))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "第 $current / $total 页",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = accent
+        )
+        if (onClick != null) {
+            Icon(
+                Icons.Filled.ArrowDropDown,
+                contentDescription = "跳转到指定页",
+                tint = accent,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+
+/** 回复排序切换：楼层正序 ↔ 最新在前 */
+@Composable
+private fun OrderChip(desc: Boolean, onToggle: (Boolean) -> Unit) {
+    val accent = if (desc) MaterialTheme.colorScheme.secondary
+    else MaterialTheme.colorScheme.onSurfaceVariant
+    val bg = if (desc) MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
+    else MaterialTheme.colorScheme.surfaceVariant
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(bg)
+            .clickable { onToggle(!desc) }
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Outlined.SwapVert,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            if (desc) "最新在前" else "楼层正序",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = accent
+        )
     }
 }
 
@@ -301,13 +403,13 @@ private fun PostCard(post: PostItem) {
                 Text(
                     listOfNotNull(post.floor, post.date).joinToString("  "),
                     fontSize = 10.5.sp,
-                    color = MaterialTheme.colorScheme.outline
+                    color = metaColor()
                 )
             }
         }
         Spacer(Modifier.height(10.dp))
         if (post.segments.isEmpty()) {
-            Text("（内容为空或需要登录查看）", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+            Text("（内容为空或需要登录查看）", fontSize = 12.sp, color = metaColor())
         } else {
             PostBody(post.segments)
         }

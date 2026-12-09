@@ -1,8 +1,10 @@
 package com.geekrainy.glhub.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
@@ -38,8 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,6 +48,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.geekrainy.glhub.UpdateState
-import com.geekrainy.glhub.data.Store
 import com.geekrainy.glhub.data.ThemePrefs
 import com.geekrainy.glhub.vm.ProfileVm
 import com.geekrainy.glhub.vm.appVm
@@ -98,18 +100,9 @@ fun ProfileScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("我的", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "glhub · 高楼迷非官方客户端",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+            GlhubTopBar(
+                title = "我的",
+                subtitle = "glhub · 高楼迷非官方客户端"
             )
         }
     ) { pad ->
@@ -174,7 +167,7 @@ fun ProfileScreen(
                                         ThemePrefs.Mode.DARK -> "始终使用深色界面"
                                     },
                                     fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.outline
+                                    color = metaColor()
                                 )
                             }
                         }
@@ -228,9 +221,9 @@ fun ProfileScreen(
                                 Text("底栏板块", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.weight(1f))
                                 Text(
-                                    "最多 ${Store.MAX_PINNED} 个",
+                                    "底栏首位 · 仅 1 个",
                                     fontSize = 10.5.sp,
-                                    color = MaterialTheme.colorScheme.outline
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(Modifier.height(8.dp))
@@ -294,7 +287,7 @@ fun ProfileScreen(
                             Text(
                                 "还没有浏览记录",
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.outline,
+                                color = metaColor(),
                                 modifier = Modifier.padding(vertical = 10.dp)
                             )
                         } else {
@@ -405,7 +398,7 @@ fun ProfileScreen(
                                 Text(
                                     "启动时静默检查，6 小时内最多一次",
                                     fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.outline
+                                    color = metaColor()
                                 )
                             }
                             Switch(
@@ -422,7 +415,7 @@ fun ProfileScreen(
                                 "glhub · 非官方客户端\n内容版权归高楼迷论坛及原作者所有，本客户端仅做浏览与互动；使用前请阅读免责声明。",
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
-                            color = MaterialTheme.colorScheme.outline
+                            color = metaColor()
                         )
                     }
                 }
@@ -442,10 +435,19 @@ private fun AccountCard(
     onLogin: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.fillMaxWidth()
+    // 账号卡片用同色系斜向渐变 + 轻阴影，比一块纯色更立体，也不会压住文字对比度
+    val base = MaterialTheme.colorScheme.primaryContainer
+    val shape = RoundedCornerShape(18.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .shadow(3.dp, shape)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(base, lerp(base, MaterialTheme.colorScheme.surface, 0.55f))
+                )
+            )
     ) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),

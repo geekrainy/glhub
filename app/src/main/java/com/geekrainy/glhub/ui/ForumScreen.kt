@@ -47,8 +47,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,7 +66,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.geekrainy.glhub.data.SortMode
-import com.geekrainy.glhub.data.Store
 import com.geekrainy.glhub.data.ThreadItem
 import com.geekrainy.glhub.vm.ForumVm
 import com.geekrainy.glhub.vm.appVm
@@ -114,47 +111,42 @@ fun ForumScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            vm.name.ifBlank { "板块" },
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (vm.crumbs.size > 1) {
-                            Text(
-                                vm.crumbs.dropLast(1).joinToString(" › ") { it.name },
-                                fontSize = 10.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    if (!pinned) {
+            GlhubTopBar(
+                title = vm.name.ifBlank { "板块" },
+                subtitle = if (vm.crumbs.size > 1) {
+                    vm.crumbs.dropLast(1).joinToString(" › ") { it.name }
+                } else null,
+                navigationIcon = if (!pinned) {
+                    {
                         IconButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                         }
                     }
-                },
+                } else null,
                 actions = {
                     IconButton(onClick = {
-                        val cur = repo.pinned.value
+                        // 底栏只留一个固定板块：固定的新板块会替换掉原来那个
+                        val replaced = repo.pinned.value.firstOrNull()?.takeIf { it != fid }
                         when {
-                            !isPinned && cur.size >= Store.MAX_PINNED ->
-                                ctx.toast("底栏最多固定 ${Store.MAX_PINNED} 个板块")
+                            isPinned -> {
+                                repo.togglePin(fid)
+                                ctx.toast("已从底栏移除")
+                            }
                             !subscribed -> {
                                 vm.toggleSubscribe()
                                 repo.togglePin(fid)
-                                ctx.toast("已订阅并固定到底栏")
+                                ctx.toast(
+                                    if (replaced != null) "已替换底栏固定板块，排在最前"
+                                    else "已订阅并固定到底栏首位"
+                                )
                             }
-                            else -> ctx.toast(
-                                if (repo.togglePin(fid)) "已固定到底栏" else "已从底栏移除"
-                            )
+                            else -> {
+                                repo.togglePin(fid)
+                                ctx.toast(
+                                    if (replaced != null) "已替换底栏固定板块，排在最前"
+                                    else "已固定到底栏首位"
+                                )
+                            }
                         }
                     }) {
                         Icon(
@@ -181,7 +173,6 @@ fun ForumScreen(
                         Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         }
     ) { pad ->
@@ -204,7 +195,7 @@ fun ForumScreen(
                             contentPadding = PaddingValues(
                                 start = 12.dp,
                                 end = 12.dp,
-                                top = 6.dp,
+                                top = 8.dp,
                                 // 底栏是沉浸式浮层，留出它的高度，最后一条才能滚上来
                                 bottom = 20.dp + LocalBottomBarSpace.current
                             ),
@@ -262,7 +253,7 @@ fun ForumScreen(
                                             "当前第 ${vm.page} 页 · 共 ${vm.totalPages} 页",
                                             modifier = Modifier.fillMaxWidth(),
                                             fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.outline,
+                                            color = metaColor(),
                                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                         )
                                     }
@@ -497,6 +488,7 @@ private fun ThreadCard(item: ThreadItem, onClick: () -> Unit) {
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {
         Column(Modifier.padding(horizontal = 13.dp, vertical = 11.dp)) {
@@ -538,13 +530,13 @@ private fun ThreadCard(item: ThreadItem, onClick: () -> Unit) {
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1
                     )
-                    Text("  ·  ", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                    Text("  ·  ", fontSize = 11.sp, color = metaColor())
                 }
                 if (!item.views.isNullOrBlank()) {
-                    Text("${item.views} 浏览", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                    Text("  ·  ", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                    Text("${item.views} 浏览", fontSize = 11.sp, color = metaColor())
+                    Text("  ·  ", fontSize = 11.sp, color = metaColor())
                 }
-                Text("${item.replies ?: "0"} 回复", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                Text("${item.replies ?: "0"} 回复", fontSize = 11.sp, color = metaColor())
             }
         }
     }

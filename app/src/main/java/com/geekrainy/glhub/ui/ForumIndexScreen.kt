@@ -27,8 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,23 +58,14 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("glhub", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "高楼迷论坛 · 摩天大楼 城市建设 商业地产",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
+            GlhubTopBar(
+                title = "glhub",
+                subtitle = "高楼迷论坛 · 摩天大楼 城市建设 商业地产",
                 actions = {
                     IconButton(onClick = { vm.load(true) }) {
                         Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                }
             )
         }
     ) { pad ->
@@ -94,7 +83,7 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
                         contentPadding = PaddingValues(
                             start = 12.dp,
                             end = 12.dp,
-                            top = 4.dp,
+                            top = 8.dp,
                             bottom = 20.dp + LocalBottomBarSpace.current
                         ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -115,7 +104,7 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
                                 "glhub · 内容来自 gaoloumi.cc 手机版页面",
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                 fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.outline,
+                                color = metaColor(),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                         }
@@ -137,6 +126,7 @@ private fun GroupCard(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
@@ -154,7 +144,7 @@ private fun GroupCard(
                 Text(
                     "${group.forums.size} 个板块",
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.outline
+                    color = metaColor()
                 )
             }
             HLine(startIndent = 14.dp)
@@ -192,11 +182,11 @@ private fun ForumRow(forum: Forum, isSub: Boolean, onClick: () -> Unit, onToggle
             )
             Spacer(Modifier.size(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("主题 ${forum.threads ?: "-"}", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                Text("  ·  ", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                Text("帖 ${forum.posts ?: "-"}", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
+                Text("主题 ${forum.threads ?: "-"}", fontSize = 11.sp, color = metaColor())
+                Text("  ·  ", fontSize = 11.sp, color = metaColor())
+                Text("帖 ${forum.posts ?: "-"}", fontSize = 11.sp, color = metaColor())
                 if (!forum.lastPost.isNullOrBlank()) {
-                    Text("  ·  ${forum.lastPost}", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, maxLines = 1)
+                    Text("  ·  ${forum.lastPost}", fontSize = 11.sp, color = metaColor(), maxLines = 1)
                 }
             }
         }

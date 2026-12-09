@@ -26,6 +26,15 @@ private val LightScheme = lightColorScheme(
     outline = Color(0xFFB4C1CC),
     outlineVariant = Color(0xFFDCE4EB),
     error = Color(0xFFB3261E),
+    // Material3 的分层表面色：弹窗、底部面板、下拉菜单都从这里取色。
+    // 不显式给的话会退回默认的紫灰色系，和这套蓝灰主题打架。
+    surfaceDim = Color(0xFFDDE4EB),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFAFCFE),
+    surfaceContainer = Color(0xFFF2F5F9),
+    surfaceContainerHigh = Color(0xFFEDF1F6),
+    surfaceContainerHighest = Color(0xFFE7EDF3),
 )
 
 private val DarkScheme = darkColorScheme(
@@ -47,6 +56,13 @@ private val DarkScheme = darkColorScheme(
     outline = Color(0xFF44535F),
     outlineVariant = Color(0xFF2A3742),
     error = Color(0xFFF2B8B5),
+    surfaceDim = Color(0xFF0B1116),
+    surfaceBright = Color(0xFF1D2831),
+    surfaceContainerLowest = Color(0xFF0A0F14),
+    surfaceContainerLow = Color(0xFF131B22),
+    surfaceContainer = Color(0xFF18212A),
+    surfaceContainerHigh = Color(0xFF1E2831),
+    surfaceContainerHighest = Color(0xFF25303A),
 )
 
 @Composable

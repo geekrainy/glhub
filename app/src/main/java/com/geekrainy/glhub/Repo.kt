@@ -51,12 +51,21 @@ class Repo(context: Context) {
     private val _subs = MutableStateFlow(store.subs())
     val subs: StateFlow<Store.Subs> = _subs.asStateFlow()
 
-    /** 底栏固定的板块 id，顺序即底栏顺序 */
+    /** 底栏固定的板块 id。最多一个，作为底栏的第一项 */
     private val _pinned = MutableStateFlow(store.pinned())
     val pinned: StateFlow<List<Int>> = _pinned.asStateFlow()
 
+    /** 帖子回复倒序（最新回复排在最前） */
+    private val _threadDesc = MutableStateFlow(store.threadDesc)
+    val threadDesc: StateFlow<Boolean> = _threadDesc.asStateFlow()
+
     fun syncPinned() {
         _pinned.value = store.pinned()
+    }
+
+    fun setThreadDesc(on: Boolean) {
+        store.threadDesc = on
+        _threadDesc.value = on
     }
 
     fun setLogin(state: LoginState?) {
@@ -64,10 +73,13 @@ class Repo(context: Context) {
         _login.value = state
     }
 
-    /** 固定/取消固定板块到底栏，返回当前是否已固定 */
+    /**
+     * 固定/取消固定板块到底栏，返回当前是否已固定。
+     * 只允许固定一个：固定新板块会替换掉原来那个，而不是叠加。
+     */
     fun togglePin(fid: Int): Boolean {
         val cur = _pinned.value
-        val next = if (cur.contains(fid)) cur - fid else (cur + fid).take(Store.MAX_PINNED)
+        val next = if (cur.contains(fid)) emptyList() else listOf(fid)
         store.savePinned(next)
         _pinned.value = next
         return next.contains(fid)

@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,22 +15,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Domain
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +53,14 @@ import coil.compose.AsyncImage
 
 @Composable
 fun rememberRepo(): Repo = (LocalContext.current.applicationContext as App).repo
+
+/**
+ * 次级文字颜色（作者名下面的时间、数据统计等）。
+ * 不要直接用 colorScheme.outline 当文字色——它是给描边用的浅灰，白底上对比度只有 2:1 左右，
+ * 小字看起来发虚；这里用 onSurfaceVariant 压一点透明度，既弱于正文又不糊。
+ */
+@Composable
+fun metaColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.86f)
 
 /**
  * 底栏占掉的高度（含系统手势条）。列表用它做底部留白，
@@ -91,9 +112,19 @@ fun ForumIcon(forum: Forum, size: Int = 38) {
     }
 }
 
-/** 分页条：上一页 / 页码 / 下一页 */
+/**
+ * 分页条：上一页 / 页码 / 下一页。
+ * 传入 [onJump] 时中间的页码变成可点的「跳页」入口，并多出 [onLast] 的「末页」快捷键。
+ */
 @Composable
-fun Pager(current: Int, total: Int, onPrev: () -> Unit, onNext: () -> Unit) {
+fun Pager(
+    current: Int,
+    total: Int,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onJump: (() -> Unit)? = null,
+    onLast: (() -> Unit)? = null,
+) {
     if (total <= 1) return
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -101,51 +132,140 @@ fun Pager(current: Int, total: Int, onPrev: () -> Unit, onNext: () -> Unit) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            val enabledPrev = current > 1
-            Text(
-                "上一页",
-                fontSize = 13.sp,
-                color = if (enabledPrev) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+            PageAction("上一页", enabled = current > 1, onClick = onPrev)
+
+            val jumpable = onJump != null
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = enabledPrev, onClick = onPrev)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            )
-            Icon(
-                Icons.Outlined.ChevronLeft,
-                contentDescription = null,
-                tint = if (enabledPrev) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "$current / $total",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.width(10.dp))
-            Icon(
-                Icons.Outlined.ChevronRight,
-                contentDescription = null,
-                tint = if (current < total) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(16.dp)
-            )
-            val enabledNext = current < total
-            Text(
-                "下一页",
-                fontSize = 13.sp,
-                color = if (enabledNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = enabledNext, onClick = onNext)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            )
+                    .clip(RoundedCornerShape(9.dp))
+                    .then(if (jumpable) Modifier.clickable(onClick = onJump!!) else Modifier)
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "$current / $total",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (jumpable) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface
+                )
+                if (jumpable) {
+                    Spacer(Modifier.width(1.dp))
+                    Icon(
+                        Icons.Filled.ArrowDropDown,
+                        contentDescription = "跳转到指定页",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+
+            PageAction("下一页", enabled = current < total, onClick = onNext)
+
+            if (onLast != null) {
+                PageAction("末页", enabled = current < total, onClick = onLast)
+            }
         }
+    }
+}
+
+/** 分页条上的一个小按钮，禁用时变灰 */
+@Composable
+private fun PageAction(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        text,
+        fontSize = 12.5.sp,
+        fontWeight = if (enabled) FontWeight.Medium else FontWeight.Normal,
+        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 7.dp)
+    )
+}
+
+/** 跳页弹窗：输页码，或用「首页 / 末页」一步到位 */
+@Composable
+fun JumpPageDialog(
+    current: Int,
+    total: Int,
+    onDismiss: () -> Unit,
+    onGo: (Int) -> Unit,
+) {
+    var text by remember { mutableStateOf(current.toString()) }
+    val parsed = text.toIntOrNull()
+    val valid = parsed != null && parsed in 1..total
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text("跳到指定页", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            Column {
+                Text(
+                    "共 $total 页，当前第 $current 页",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { s -> text = s.filter { it.isDigit() }.take(5) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("页码", fontSize = 12.sp) },
+                    placeholder = { Text("1 – $total", fontSize = 13.sp) },
+                    isError = text.isNotEmpty() && !valid,
+                    textStyle = TextStyle(fontSize = 15.sp),
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (valid) onGo(parsed!!) }
+                    ),
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickChip("首页", enabled = current != 1) { onGo(1) }
+                    QuickChip("末页", enabled = current != total) { onGo(total) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (valid) onGo(parsed!!) else onDismiss() }, enabled = valid) {
+                Text("跳转")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+private fun QuickChip(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Surface(
+        color = if (enabled) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(9.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Text(
+            text,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            fontSize = 12.sp,
+            color = if (enabled) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.outline
+        )
     }
 }
 

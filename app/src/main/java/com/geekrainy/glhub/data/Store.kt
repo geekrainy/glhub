@@ -51,7 +51,11 @@ class Store(context: Context) {
         ).apply()
     }
 
-    /** 底栏固定的板块（顺序即底栏顺序，最多 3 个） */
+    /**
+     * 底栏固定的板块。只保留一个，且固定后排在底栏第一位——
+     * 底栏位置本来就紧张，多个固定板块会把「论坛/收藏/我的」挤成省略号。
+     * 旧版本可能存了多个，这里 take(1) 顺手把历史数据收敛成一个。
+     */
     fun pinned(): List<Int> = runCatching {
         (prefs.getString("pinned", "") ?: "").split(',')
             .mapNotNull { it.trim().toIntOrNull() }.distinct().take(MAX_PINNED)
@@ -61,8 +65,15 @@ class Store(context: Context) {
         prefs.edit().putString("pinned", list.distinct().take(MAX_PINNED).joinToString(",")).apply()
     }
 
+    /** 帖子回复是否倒序展示（最新回复在最上面） */
+    var threadDesc: Boolean
+        get() = prefs.getBoolean("thread_desc", false)
+        set(v) {
+            prefs.edit().putBoolean("thread_desc", v).apply()
+        }
+
     companion object {
-        const val MAX_PINNED = 3
+        const val MAX_PINNED = 1
     }
 
     // ---- 订阅 / 收藏 ----

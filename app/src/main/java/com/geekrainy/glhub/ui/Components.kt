@@ -6,13 +6,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,7 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,9 +46,92 @@ import com.geekrainy.glhub.data.Seg
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 
+/**
+ * 全站统一的顶部栏。相比 Material 默认的 TopAppBar：
+ *
+ * 1. 顶部内边距取 safeDrawing（状态栏 + 摄像头挖孔），内容永远落在挖孔下方，不会被挡；
+ * 2. 内容区高度收到 54dp 起步，标题 17sp、副标题 10.5sp 行距 1dp，避免「顶栏一大块空白」；
+ * 3. 背景是「背景色 → 表面色」的极浅竖向渐变，下面再接一条 8dp 的渐隐阴影，
+ *    和滚动内容之间有层次而不是一条生硬的水平线。
+ */
 @Composable
-fun Tag(text: String, color: Color, filled: Boolean = false) {
-    val bg = if (filled) color else color.copy(alpha = 0.12f)
+fun GlhubTopBar(
+    title: String,
+    subtitle: String? = null,
+    navigationIcon: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val bg = MaterialTheme.colorScheme.background
+    val surface = MaterialTheme.colorScheme.surface
+    val onBg = MaterialTheme.colorScheme.onBackground
+    // 深色主题下用白雾做「浮起」感，浅色主题下用淡黑影
+    val dark = bg.luminance() < 0.4f
+    val shade = if (dark) Color.White else Color.Black
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                // 顶部带一点品牌色薄雾，状态栏那块空白就不会显得是「没画完」，
+                // 同时不影响摄像头区域的通畅（内容仍在 safeDrawing 之下）
+                .background(
+                    Brush.verticalGradient(
+                        0f to MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.10f else 0.07f),
+                        0.6f to bg,
+                        1f to surface
+                    )
+                )
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                )
+                .heightIn(min = 48.dp)
+                .padding(start = 6.dp, end = 6.dp, top = 1.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            navigationIcon?.invoke()
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = if (navigationIcon == null) 10.dp else 2.dp, end = 4.dp)
+            ) {
+                Text(
+                    title,
+                    fontSize = 17.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = onBg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        subtitle,
+                        modifier = Modifier.padding(top = 1.dp),
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
+                        color = metaColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(9.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(shade.copy(alpha = if (dark) 0.16f else 0.05f), Color.Transparent)
+                    )
+                )
+        )
+    }
+}
+
+@Composable
+fun Tag(text: String, color: Color, filled: Boolean = false) {    val bg = if (filled) color else color.copy(alpha = 0.12f)
     val fg = if (filled) Color.White else color
     Box(
         modifier = Modifier
@@ -105,7 +196,7 @@ fun EmptyBox(text: String, hint: String? = null) {
         Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (hint != null) {
             Spacer(Modifier.height(6.dp))
-            Text(hint, fontSize = 12.sp, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.Center)
+            Text(hint, fontSize = 12.sp, color = metaColor(), textAlign = TextAlign.Center)
         }
     }
 }
@@ -204,7 +295,7 @@ fun Divider1() {
 
 @Composable
 fun StatText(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, modifier = modifier)
+    Text(text, fontSize = 11.sp, color = metaColor(), modifier = modifier)
 }
 
 @Composable

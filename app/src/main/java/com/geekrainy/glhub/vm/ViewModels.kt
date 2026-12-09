@@ -216,6 +216,8 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     private var started = false
     private var loadJob: Job? = null
     private var loadSeq = 0
+    /** 倒序模式下是否已经自动翻到过末页（只在首次进入时做一次） */
+    private var autoLastDone = false
 
     fun ensureLoaded() {
         if (!started) {
@@ -237,6 +239,12 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
                 guestLoaded = repo.login.value == null
                 subscribed = repo.isThreadSub(tid)
                 repo.pushHistory(ThreadItem(tid = tid, title = d.title, author = d.posts.firstOrNull()?.author))
+                // 倒序模式下，首次进来应该看最新回复：先在首页拿到总页数，再自动翻到末页。
+                // 只做一次，之后用户手动翻页不再干预。
+                if (!autoLastDone && target == 1 && d.totalPages > 1 && repo.threadDesc.value) {
+                    autoLastDone = true
+                    load(d.totalPages)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

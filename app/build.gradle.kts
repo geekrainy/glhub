@@ -12,8 +12,8 @@ val keystoreProps = Properties().apply {
 }
 
 /** 版本号集中在这里，供 defaultConfig 与产物命名共用 */
-val appVersionName = "1.3.1"
-val appVersionCode = 5
+val appVersionName = "1.4.0"
+val appVersionCode = 6
 
 android {
     namespace = "com.geekrainy.glhub"

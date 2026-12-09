@@ -33,8 +33,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,14 +64,13 @@ fun LoginScreen(onBack: () -> Unit, onSuccess: () -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text("登录高楼迷", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            GlhubTopBar(
+                title = "登录高楼迷",
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                }
             )
         }
     ) { pad ->
@@ -216,7 +213,7 @@ fun LoginScreen(onBack: () -> Unit, onSuccess: () -> Unit) {
             Text(
                 "本客户端为非官方客户端，账号仅在本地与论坛服务器之间传递，不会上传到第三方。",
                 fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.outline,
+                color = metaColor(),
                 textAlign = TextAlign.Center,
                 lineHeight = 16.sp
             )

@@ -28,8 +28,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,18 +55,9 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("我的收藏", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "${subs.forums.size} 个板块 · ${subs.threads.size} 篇帖子",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+            GlhubTopBar(
+                title = "我的收藏",
+                subtitle = "${subs.forums.size} 个板块 · ${subs.threads.size} 篇帖子"
             )
         }
     ) { pad ->
@@ -103,7 +92,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                                 "订阅后可点图钉把板块固定到底栏（最多 ${Store.MAX_PINNED} 个），直接从底栏进入该板块",
                                 fontSize = 11.sp,
                                 lineHeight = 16.sp,
-                                color = MaterialTheme.colorScheme.outline,
+                                color = metaColor(),
                                 modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
                             )
                         }
@@ -204,7 +193,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                                                 thread.replies?.let { "$it 回复" }
                                             ).joinToString("  ·  "),
                                             fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.outline
+                                            color = metaColor()
                                         )
                                     }
                                     IconButton(onClick = {

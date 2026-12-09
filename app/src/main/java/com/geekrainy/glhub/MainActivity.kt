@@ -65,6 +65,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.geekrainy.glhub.data.ReleaseInfo
+import com.geekrainy.glhub.data.Store
 import com.geekrainy.glhub.data.ThemePrefs
 import com.geekrainy.glhub.ui.ForumIndexScreen
 import com.geekrainy.glhub.ui.ForumScreen
@@ -131,13 +132,15 @@ private fun AppRoot() {
     // 同一个版本在本次运行里只自动弹一次
     var autoShownFor by remember { mutableStateOf<String?>(null) }
 
-    // 底栏 = 论坛 + 已固定板块 + 收藏 + 我的
-    val pinnedForums = pinnedIds.mapNotNull { id -> subs.forums.firstOrNull { it.fid == id } }
+    // 底栏 = 已固定板块（最多一个，排首位）+ 论坛 + 收藏 + 我的
+    val pinnedForums = pinnedIds
+        .mapNotNull { id -> subs.forums.firstOrNull { it.fid == id } }
+        .take(Store.MAX_PINNED)
     val tabs = buildList {
-        add(Tab("index", "论坛", Icons.Outlined.Forum, Icons.Filled.Forum))
         pinnedForums.forEach { f ->
             add(Tab("pin/${f.fid}", f.name, glyph = f.name.take(1), fid = f.fid))
         }
+        add(Tab("index", "论坛", Icons.Outlined.Forum, Icons.Filled.Forum))
         add(Tab("subs", "收藏", Icons.Outlined.Bookmarks, Icons.Filled.Bookmarks))
         add(Tab("me", "我的", Icons.Outlined.Person, Icons.Filled.Person))
     }
@@ -204,7 +207,8 @@ private fun AppRoot() {
                             label = {
                                 Text(
                                     tab.label,
-                                    fontSize = if (tab.fid != null) 10.sp else 11.sp,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
