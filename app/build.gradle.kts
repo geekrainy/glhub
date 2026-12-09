@@ -12,8 +12,8 @@ val keystoreProps = Properties().apply {
 }
 
 /** 版本号集中在这里，供 defaultConfig 与产物命名共用 */
-val appVersionName = "1.3.0"
-val appVersionCode = 4
+val appVersionName = "1.3.1"
+val appVersionCode = 5
 
 android {
     namespace = "com.geekrainy.glhub"
@@ -105,6 +105,8 @@ dependencies {
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // 底栏的背景模糊（Android 12+ 走 RenderNode，低版本自动降级为半透明遮罩）
+    implementation("dev.chrisbanes.haze:haze:1.6.10")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jsoup:jsoup:1.18.3")

@@ -20,6 +20,8 @@ import com.geekrainy.glhub.data.SortMode
 import com.geekrainy.glhub.data.ThreadDetail
 import com.geekrainy.glhub.data.ThreadItem
 import com.geekrainy.glhub.data.ThreadType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.net.UnknownHostException
 import java.net.SocketTimeoutException
@@ -96,33 +98,47 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
         }
     }
 
+    private var loadJob: Job? = null
+    private var loadSeq = 0
+
+    /**
+     * 加载某页。新的请求会取消上一次，而不是被 `if (loading) return` 丢掉——
+     * 否则切换排序/分类时刚好有请求在飞，就会清空列表后永远加载不回来。
+     */
     fun load(target: Int, refresh: Boolean = false) {
-        if (loading) return
+        val seq = ++loadSeq
+        loadJob?.cancel()
         loading = true
         if (refresh) refreshing = true
         error = null
-        viewModelScope.launch {
-            runCatching { repo.api.forumPage(fid, target, filter.typeId, filter.sort) }
-                .onSuccess { p ->
-                    name = p.name.ifBlank { name }
-                    crumbs = p.crumbs
-                    subForums = p.subForums
-                    if (p.types.isNotEmpty()) {
-                        // 服务端对当前激活分类不给 typeid（解析成 -1），用当前筛选值补回
-                        val resolved = p.types.map {
-                            if (it.typeId < 0) it.copy(typeId = filter.typeId ?: -1) else it
-                        }.filter { it.typeId > 0 }
-                        if (resolved.isNotEmpty()) types = resolved
-                    }
-                    rawThreads = p.threads
-                    applyStickyFilter()
-                    page = p.page
-                    totalPages = p.totalPages
-                    if (p.threads.isEmpty() && p.notice != null) error = p.notice
+        loadJob = viewModelScope.launch {
+            try {
+                val p = repo.api.forumPage(fid, target, filter.typeId, filter.sort)
+                name = p.name.ifBlank { name }
+                crumbs = p.crumbs
+                subForums = p.subForums
+                if (p.types.isNotEmpty()) {
+                    // 服务端对当前激活分类不给 typeid（解析成 -1），用当前筛选值补回
+                    val resolved = p.types.map {
+                        if (it.typeId < 0) it.copy(typeId = filter.typeId ?: -1) else it
+                    }.filter { it.typeId > 0 }
+                    if (resolved.isNotEmpty()) types = resolved
                 }
-                .onFailure { error = it.friendly() }
-            loading = false
-            refreshing = false
+                rawThreads = p.threads
+                applyStickyFilter()
+                page = p.page
+                totalPages = p.totalPages
+                if (p.threads.isEmpty() && p.notice != null) error = p.notice
+            } catch (e: CancellationException) {
+                throw e // 被更新的请求取代，不算失败
+            } catch (e: Throwable) {
+                if (seq == loadSeq) error = e.friendly()
+            } finally {
+                if (seq == loadSeq) {
+                    loading = false
+                    refreshing = false
+                }
+            }
         }
     }
 
@@ -198,6 +214,8 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     /** 上一次加载时是游客态（用来判断是否需要因为登录而刷新） */
     var guestLoaded by mutableStateOf(false); private set
     private var started = false
+    private var loadJob: Job? = null
+    private var loadSeq = 0
 
     fun ensureLoaded() {
         if (!started) {
@@ -207,21 +225,28 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     }
 
     fun load(target: Int, refresh: Boolean = false) {
-        if (loading) return
+        val seq = ++loadSeq
+        loadJob?.cancel()
         loading = true
         if (refresh) refreshing = true
         error = null
-        viewModelScope.launch {
-            runCatching { repo.api.thread(tid, target) }
-                .onSuccess { d ->
-                    detail = d
-                    guestLoaded = repo.login.value == null
-                    subscribed = repo.isThreadSub(tid)
-                    repo.pushHistory(ThreadItem(tid = tid, title = d.title, author = d.posts.firstOrNull()?.author))
+        loadJob = viewModelScope.launch {
+            try {
+                val d = repo.api.thread(tid, target)
+                detail = d
+                guestLoaded = repo.login.value == null
+                subscribed = repo.isThreadSub(tid)
+                repo.pushHistory(ThreadItem(tid = tid, title = d.title, author = d.posts.firstOrNull()?.author))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (seq == loadSeq) error = e.friendly()
+            } finally {
+                if (seq == loadSeq) {
+                    loading = false
+                    refreshing = false
                 }
-                .onFailure { error = it.friendly() }
-            loading = false
-            refreshing = false
+            }
         }
     }
 

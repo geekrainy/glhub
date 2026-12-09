@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -37,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -69,8 +73,15 @@ import com.geekrainy.glhub.ui.LoginScreen
 import com.geekrainy.glhub.ui.ProfileScreen
 import com.geekrainy.glhub.ui.SubsScreen
 import com.geekrainy.glhub.ui.ThreadScreen
+import com.geekrainy.glhub.ui.LocalBottomBarSpace
 import com.geekrainy.glhub.ui.openUrl
 import com.geekrainy.glhub.ui.rememberRepo
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,6 +117,8 @@ private data class Tab(
 private fun AppRoot() {
     val nav = rememberNavController()
     val repo = rememberRepo()
+    // 底栏模糊的捕获源：贴在 NavHost 上，底栏从这个状态里取「背后」的内容做模糊
+    val hazeState = rememberHazeState()
     val subs by repo.subs.collectAsState()
     val pinnedIds by repo.pinned.collectAsState()
     val entry by nav.currentBackStackEntryAsState()
@@ -157,12 +170,12 @@ private fun AppRoot() {
     Scaffold(
         bottomBar = {
             if (showBar) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                HazeBottomBar(hazeState) {
                     tabs.forEach { tab ->
                         val selected = isSelected(tab)
                         NavigationBarItem(
                             selected = selected,
-                            onClick = { nav.goTab(tab.route) },
+                            onClick = { nav.goTab(tab.route, restore = tab.fid == null) },
                             icon = {
                                 val glyph = tab.glyph
                                 val icon = if (selected) tab.activeIcon else tab.icon
@@ -205,11 +218,22 @@ private fun AppRoot() {
             }
         }
     ) { inner ->
-        NavHost(
-            navController = nav,
-            startDestination = "index",
-            modifier = Modifier.padding(inner)
+        // 有底栏时内容不再让出底部空间，而是滚到底栏下面；底栏高度通过
+        // LocalBottomBarSpace 传给列表做留白，这样才有沉浸效果。
+        val navModifier = if (showBar) {
+            Modifier.padding(top = inner.calculateTopPadding())
+        } else {
+            Modifier.padding(inner)
+        }
+
+        CompositionLocalProvider(
+            LocalBottomBarSpace provides if (showBar) inner.calculateBottomPadding() else 0.dp
         ) {
+            NavHost(
+                navController = nav,
+                startDestination = "index",
+                modifier = navModifier.hazeSource(hazeState)
+            ) {
             composable("index") {
                 ForumIndexScreen(onOpenForum = { fid -> nav.navigate("forum/$fid") })
             }
@@ -223,7 +247,7 @@ private fun AppRoot() {
                 ProfileScreen(
                     onLogin = { nav.navigate("login") },
                     onOpenThread = { tid -> nav.navigate("thread/$tid") },
-                    onOpenPinnedForum = { fid -> nav.goTab("pin/$fid") },
+                    onOpenPinnedForum = { fid -> nav.goTab("pin/$fid", restore = false) },
                     onCheckUpdate = { repo.checkUpdate(force = true) },
                 )
             }
@@ -269,6 +293,7 @@ private fun AppRoot() {
             composable("login") {
                 LoginScreen(onBack = { nav.popBackStack() }, onSuccess = { nav.popBackStack() })
             }
+            }
         }
     }
 
@@ -285,6 +310,55 @@ private fun AppRoot() {
                 repo.ignoreUpdate(foundInfo.version)
                 updateDialog = false
             },
+        )
+    }
+}
+
+/**
+ * 沉浸式底栏：内容从底栏下方穿过，底栏由三层叠起来——
+ * 1. 模糊层：把背后的列表内容做高斯模糊（haze，Android 12+ 用 RenderEffect）；
+ * 2. 渐变层：从透明渐变到表面色，做出「由虚到实」的过渡并保证图标可读；
+ * 3. 图标层：透明底的 NavigationBar。
+ *
+ * 注意：不要用 haze 的 mask 参数做渐变——带 mask 时它会退回不带模糊的降级实现，
+ * 所以渐变交给上面独立的渐变层做。
+ */
+@Composable
+private fun HazeBottomBar(
+    hazeState: HazeState,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val surface = MaterialTheme.colorScheme.surface
+    Box(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .hazeEffect(hazeState) {
+                    blurEnabled = true
+                    style = HazeStyle(
+                        backgroundColor = surface.copy(alpha = 0.42f),
+                        tints = listOf(HazeTint(surface.copy(alpha = 0.32f))),
+                        blurRadius = 26.dp,
+                        noiseFactor = 0.02f,
+                    )
+                }
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.42f to surface.copy(alpha = 0.45f),
+                        0.78f to surface.copy(alpha = 0.85f),
+                        1f to surface,
+                    )
+                )
+        )
+        NavigationBar(
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp,
+            content = content,
         )
     }
 }
@@ -360,10 +434,13 @@ private fun formatSize(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-private fun NavHostController.goTab(route: String) {
+private fun NavHostController.goTab(route: String, restore: Boolean = true) {
     navigate(route) {
         popUpTo(graph.startDestinationId) { saveState = true }
         launchSingleTop = true
-        restoreState = true
+        // 固定板块共用 pin/{fid} 一个路由：若开 restoreState，NavController 会把上次
+        // 保存的条目（带着旧 fid 参数）恢复出来，表现为「点 A 标签显示 B 的内容」。
+        // 所以这类标签每次都新建条目，参数才生效，顺带保证每次进入都重新加载。
+        restoreState = restore
     }
 }

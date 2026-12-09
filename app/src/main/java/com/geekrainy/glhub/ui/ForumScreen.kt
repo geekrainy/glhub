@@ -201,7 +201,13 @@ fun ForumScreen(
                     ) {
                         LazyColumn(
                             state = listState,
-                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 20.dp),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = 6.dp,
+                                // 底栏是沉浸式浮层，留出它的高度，最后一条才能滚上来
+                                bottom = 20.dp + LocalBottomBarSpace.current
+                            ),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (vm.subForums.isNotEmpty()) {

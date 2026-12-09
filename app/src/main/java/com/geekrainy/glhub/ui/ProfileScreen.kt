@@ -115,7 +115,7 @@ fun ProfileScreen(
     ) { pad ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(12.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarSpace.current),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {

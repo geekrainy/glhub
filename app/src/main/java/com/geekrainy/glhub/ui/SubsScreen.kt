@@ -95,7 +95,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                     EmptyBox("还没有订阅板块", "在论坛首页点击板块右侧的书签图标即可订阅")
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarSpace.current),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item {
@@ -172,7 +172,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                     EmptyBox("还没有收藏帖子", "在帖子右上角点击书签图标即可收藏")
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarSpace.current),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(subs.threads, key = { it.tid }) { thread ->

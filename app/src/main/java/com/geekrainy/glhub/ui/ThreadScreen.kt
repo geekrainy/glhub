@@ -19,28 +19,37 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FabPosition
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -51,6 +60,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -73,6 +84,11 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
+
+    // 回复面板：默认收起，点右下角悬浮按钮才弹出，点面板外或下滑收起
+    var replyOpen by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val inputFocus = remember { FocusRequester() }
 
     LaunchedEffect(tid) { vm.ensureLoaded() }
     LaunchedEffect(vm.toast) {
@@ -127,24 +143,22 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         },
-        bottomBar = {
-            ReplyBar(
-                loggedIn = login != null,
-                posting = vm.posting,
-                text = vm.replyText,
-                onTextChange = { vm.replyText = it },
-                onLogin = onLogin,
-                onSend = {
-                    vm.reply(vm.replyText) {
-                        scope.launch {
-                            delay(500)
-                            val n = listState.layoutInfo.totalItemsCount
-                            if (n > 0) listState.animateScrollToItem(n - 1)
-                        }
-                    }
-                },
-            )
-        }
+        bottomBar = {},
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { replyOpen = true },
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Reply,
+                    contentDescription = "回帖",
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        },
+        floatingActionButtonPosition = FabPosition.End,
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when {
@@ -230,6 +244,37 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
             }
         }
     }
+
+    if (replyOpen) {
+        ReplySheet(
+            sheetState = sheetState,
+            loggedIn = login != null,
+            posting = vm.posting,
+            text = vm.replyText,
+            focus = inputFocus,
+            onTextChange = { vm.replyText = it },
+            onLogin = {
+                replyOpen = false
+                onLogin()
+            },
+            onDismiss = { replyOpen = false },
+            onSend = {
+                vm.reply(vm.replyText) {
+                    replyOpen = false
+                    scope.launch {
+                        delay(400)
+                        val n = listState.layoutInfo.totalItemsCount
+                        if (n > 0) listState.animateScrollToItem(n - 1)
+                    }
+                }
+            },
+        )
+        // 面板滑上来之后再抢焦点，避免键盘与动画抢时序
+        LaunchedEffect(Unit) {
+            delay(320)
+            runCatching { inputFocus.requestFocus() }
+        }
+    }
 }
 
 @Composable
@@ -271,30 +316,36 @@ private fun PostCard(post: PostItem) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReplyBar(
+private fun ReplySheet(
+    sheetState: SheetState,
     loggedIn: Boolean,
     posting: Boolean,
     text: String,
+    focus: FocusRequester,
     onTextChange: (String) -> Unit,
     onLogin: () -> Unit,
+    onDismiss: () -> Unit,
     onSend: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
-        shadowElevation = 6.dp,
-        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        modifier = Modifier.fillMaxWidth()
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
-        Box(Modifier.navigationBarsPadding().imePadding()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+        ) {
             if (!loggedIn) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "登录后即可回帖、看图与收藏",
-                        fontSize = 12.5.sp,
+                        fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
@@ -302,19 +353,18 @@ private fun ReplyBar(
                         Text("登录", fontSize = 13.sp)
                     }
                 }
+                Spacer(Modifier.height(8.dp))
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
+                Row(verticalAlignment = Alignment.Bottom) {
                     OutlinedTextField(
                         value = text,
                         onValueChange = onTextChange,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(focus),
                         placeholder = { Text("我也说一句…", fontSize = 13.sp) },
                         textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
-                        shape = RoundedCornerShape(20.dp),
-                        maxLines = 4,
+                        shape = RoundedCornerShape(16.dp),
+                        maxLines = 6,
+                        minLines = 2,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -323,39 +373,24 @@ private fun ReplyBar(
                             unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                         )
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Surface(
-                        color = if (posting || text.isBlank()) MaterialTheme.colorScheme.surfaceVariant
-                        else MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.size(44.dp)
+                    Spacer(Modifier.width(8.dp))
+                    FilledIconButton(
+                        onClick = onSend,
+                        enabled = !posting && text.isNotBlank(),
+                        modifier = Modifier.size(46.dp)
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(androidx.compose.ui.graphics.Color.Transparent)
-                        ) {
-                            if (posting) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(18.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            } else {
-                                IconButton(
-                                    onClick = onSend,
-                                    enabled = text.isNotBlank()
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.Send,
-                                        contentDescription = "发送",
-                                        tint = if (text.isBlank()) MaterialTheme.colorScheme.outline
-                                        else MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
+                        if (posting) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "发送",
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                     }
                 }

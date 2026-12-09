@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +40,12 @@ import coil.compose.AsyncImage
 
 @Composable
 fun rememberRepo(): Repo = (LocalContext.current.applicationContext as App).repo
+
+/**
+ * 底栏占掉的高度（含系统手势条）。列表用它做底部留白，
+ * 内容才能滚到半透明/模糊底栏下面，形成沉浸式过渡。
+ */
+val LocalBottomBarSpace = staticCompositionLocalOf { 0.dp }
 
 fun Context.toast(msg: String) {
     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

@@ -91,7 +91,12 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
                     modifier = Modifier.fillMaxSize()
                 ) {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 20.dp),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 4.dp,
+                            bottom = 20.dp + LocalBottomBarSpace.current
+                        ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(vm.groups) { group ->
