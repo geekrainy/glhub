@@ -1,5 +1,6 @@
 package com.geekrainy.glhub.vm
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,6 +17,8 @@ import com.geekrainy.glhub.data.Forum
 import com.geekrainy.glhub.data.ForumFilter
 import com.geekrainy.glhub.data.ForumGroup
 import com.geekrainy.glhub.data.LoginState
+import com.geekrainy.glhub.data.PostEntry
+import com.geekrainy.glhub.data.PostItem
 import com.geekrainy.glhub.data.SortMode
 import com.geekrainy.glhub.data.ThreadDetail
 import com.geekrainy.glhub.data.ThreadItem
@@ -47,6 +50,12 @@ class ForumIndexVm(private val repo: Repo) : ViewModel() {
     var groups by mutableStateOf<List<ForumGroup>>(emptyList()); private set
     private var loadJob: Job? = null
     private var loadSeq = 0
+
+    /**
+     * 列表滚动状态跟着 ViewModel 走：进入板块详情时本页的 Composable 会被重新创建，
+     * `remember` 的滚动位置会丢，返回时就会跳回顶部。
+     */
+    val listState = LazyListState()
 
     /** 进入页面时调用：没有数据就拉一遍 */
     fun ensureLoaded() {
@@ -97,6 +106,30 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
 
     /** 服务端返回的原始列表（含置顶帖），实际展示时会按设定过滤 */
     private var rawThreads: List<ThreadItem> = emptyList()
+
+    /**
+     * 列表的滚动状态放在 ViewModel 里。
+     *
+     * 帖子详情是压在本页之上的新条目，回到列表时这个 Composable 会被整个重新创建，
+     * `rememberLazyListState()` 的位置随之丢失（表现为每次返回都跳回顶部）。
+     * ViewModel 的生命周期跟着导航条目走，条目还在栈里，状态就还在。
+     */
+    val listState = LazyListState()
+
+    /** 上一次已经按哪个筛选条件回到过顶部 */
+    private var scrolledFilter: ForumFilter? = null
+
+    /**
+     * 筛选条件真的变了才需要回到顶部。
+     *
+     * 从帖子详情返回时列表会重新组合，`LaunchedEffect(vm.filter)` 会再跑一次；
+     * 这时条件没变，若照旧滚到顶部就会把刚恢复的位置顶掉。
+     */
+    fun shouldScrollTop(): Boolean {
+        if (scrolledFilter == filter) return false
+        scrolledFilter = filter
+        return true
+    }
 
     val subscribed: Boolean get() = repo.isForumSub(fid)
     val filtered: Boolean get() = filter != ForumFilter()
@@ -281,9 +314,17 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
 }
 
 class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
+    /** 最近一次请求到的页面信息（标题、回复数、面包屑、formhash 等） */
     var detail by mutableStateOf<ThreadDetail?>(null); private set
+    /** 当前展示的楼层（可能跨多页，按展示顺序排好） */
+    var posts by mutableStateOf<List<PostEntry>>(emptyList()); private set
+    /** 当前视口所在页 —— 顶部吸顶的页码胶囊显示它 */
+    var page by mutableStateOf(1); private set
+    var totalPages by mutableStateOf(1); private set
     var loading by mutableStateOf(false); private set
     var refreshing by mutableStateOf(false); private set
+    /** 滚动到底部时正在追加下一页 */
+    var loadingMore by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var posting by mutableStateOf(false); private set
     var toast by mutableStateOf<String?>(null); private set
@@ -298,11 +339,37 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     /** 倒序模式下是否已经自动翻到过末页（只在首次进入时做一次） */
     private var autoLastDone = false
 
+    /** 已加载的页 -> 该页的楼层。跳页/刷新会清空后重新加载，滚动加载则是在后面追加 */
+    private val pages = linkedMapOf<Int, List<PostItem>>()
+    private var desc = repo.threadDesc.value
+
+    /** 还有没有下一页可加载（正序往后翻、倒序往前翻） */
+    val hasMore: Boolean
+        get() = if (desc) (pages.keys.minOrNull() ?: 1) > 1 else (pages.keys.maxOrNull() ?: 1) < totalPages
+
     /** 进入页面时调用：没有内容就拉第一页（复用的 ViewModel 也不会停在空白） */
     fun ensureLoaded() {
-        if (detail == null && !loading) load(1)
+        if (posts.isEmpty() && !loading) load(1)
     }
 
+    /**
+     * 按展示顺序重排楼层：正序时页升序、页内楼层升序；倒序时整段反过来，最新回复在最上面。
+     */
+    private fun rebuild() {
+        val ordered = pages.keys.sorted()
+        val list = mutableListOf<PostEntry>()
+        if (desc) {
+            for (p in ordered.asReversed()) pages[p]?.asReversed()?.forEach { list += PostEntry(p, it) }
+        } else {
+            for (p in ordered) pages[p]?.forEach { list += PostEntry(p, it) }
+        }
+        posts = list.distinctBy { it.post.pid }
+    }
+
+    /**
+     * 加载指定页并**只保留这一页**（打开帖子、跳页、刷新都走这里）。
+     * 之后的页由滚动到底部时的 [loadMore] 追加。
+     */
     fun load(target: Int, refresh: Boolean = false) {
         val seq = ++loadSeq
         loadJob?.cancel()
@@ -313,9 +380,16 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
             try {
                 val d = repo.api.thread(tid, target)
                 detail = d
+                totalPages = d.totalPages
+                page = d.page
+                pages.clear()
+                pages[d.page] = d.posts
+                rebuild()
                 guestLoaded = repo.login.value == null
                 subscribed = repo.isThreadSub(tid)
                 repo.pushHistory(ThreadItem(tid = tid, title = d.title, author = d.posts.firstOrNull()?.author))
+                // 记下「看过 + 当时的回复数」，列表据此把帖子标成已读；有新回复后会自动变回未读
+                repo.markVisited(tid, d.replies?.filter { it.isDigit() }?.toIntOrNull() ?: -1)
                 // 倒序模式下，首次进来应该看最新回复：先在首页拿到总页数，再自动翻到末页。
                 // 只做一次，之后用户手动翻页不再干预。
                 if (!autoLastDone && target == 1 && d.totalPages > 1 && repo.threadDesc.value) {
@@ -336,11 +410,45 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
         }
     }
 
+    /** 滚动到底部时追加下一页：正序往后翻，倒序往前翻；已加载过就不再请求 */
+    fun loadMore() {
+        if (loadingMore || loading) return
+        val next = if (desc) (pages.keys.minOrNull() ?: 1) - 1 else (pages.keys.maxOrNull() ?: 1) + 1
+        if (next < 1 || next > totalPages || pages.containsKey(next)) return
+        loadingMore = true
+        viewModelScope.launch {
+            runCatching { repo.api.thread(tid, next) }
+                .onSuccess { d ->
+                    pages[d.page] = d.posts
+                    totalPages = d.totalPages
+                    rebuild()
+                }
+                .onFailure { toast = "加载下一页失败：${it.friendly()}" }
+            loadingMore = false
+        }
+    }
+
+    /** 列表滚动时联动顶部页码：只改显示，不触发请求 */
+    fun onVisiblePage(p: Int) {
+        if (p != page) page = p
+    }
+
     fun goPage(target: Int) {
-        val d = detail ?: return
-        val p = target.coerceIn(1, d.totalPages)
-        if (p == d.page) return
+        val p = target.coerceIn(1, totalPages)
+        if (p == page && pages.containsKey(p)) return
         load(p)
+    }
+
+    /**
+     * 切换回复排序。倒序的意义是「先看最新」，所以切过去时如果末页还没加载就跳到末页。
+     * 已经加载过的页直接重排，不需要重新请求。
+     */
+    fun setDesc(next: Boolean) {
+        if (desc == next) return
+        desc = next
+        repo.setThreadDesc(next)
+        rebuild()
+        if (next && totalPages > 1 && !pages.containsKey(totalPages)) load(totalPages)
     }
 
     /** 登录态由游客变为已登录时重新拉一次，把游客看不到的图片/附件显示出来 */
@@ -348,7 +456,7 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
         if (!loggedIn || !guestLoaded) return
         guestLoaded = false
         toast = "已登录，正在刷新帖子内容"
-        val target = detail?.page ?: 1
+        val target = page
         if (loading) {
             viewModelScope.launch {
                 while (loading) kotlinx.coroutines.delay(120)
@@ -401,7 +509,8 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
             toast = r.message
             if (r.ok) {
                 replyText = ""
-                load(d.totalPages)
+                // 新回复在末页：重新拉末页，列表再滚到新回复处
+                load(totalPages)
                 onDone()
             }
         }
@@ -410,6 +519,17 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     fun consumeToast() {
         toast = null
     }
+}
+
+/**
+ * 收藏页没有自己的数据（直接读 Repo 的流），但滚动位置和当前标签需要跨导航保留：
+ * 点进帖子详情再返回时本页 Composable 会重新创建，`remember` 的状态都会丢。
+ */
+class SubsVm : ViewModel() {
+    val listState = LazyListState()
+
+    /** 0 = 板块订阅，1 = 帖子收藏 */
+    var tab by mutableStateOf(0)
 }
 
 class LoginVm(private val repo: Repo) : ViewModel() {

@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,28 +99,30 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
     // 未登录 → 已登录：重新拉一次帖子，把游客看不到的图片、附件显示出来
     LaunchedEffect(login) { vm.onLoginChanged(login != null) }
 
-    // 页码变化后回到顶部：翻页、跳页、以及「倒序时自动翻到末页」都会走这里
     val detail = vm.detail
-    LaunchedEffect(detail?.page) {
-        if ((detail?.page ?: 1) != 1) runCatching { listState.scrollToItem(0) }
+
+    // 顶部吸顶的页码胶囊跟着滚动走：视口里第一条楼层属于第几页就显示第几页
+    LaunchedEffect(listState, vm.posts.size) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .collect { idx -> vm.posts.getOrNull(idx)?.let { vm.onVisiblePage(it.page) } }
+    }
+
+    // 滚到底部自动加载下一页（正序往后翻、倒序往前翻）
+    LaunchedEffect(listState, vm.posts.size) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .collect { last -> if (last >= vm.posts.size - 3) vm.loadMore() }
     }
 
     // 回复倒序：跨帖子记住，最新回复排在最上面
     val desc by repo.threadDesc.collectAsState()
-    // 回帖渲染顺序：倒序时整页反着排，最新回复在最上面
-    val shownPosts = detail?.let { if (desc) it.posts.asReversed() else it.posts }.orEmpty()
     var jumpOpen by remember { mutableStateOf(false) }
     /** 正在全屏查看的图片地址；null 表示没打开看图 */
     var viewerUrl by remember { mutableStateOf<String?>(null) }
 
-    // 切到倒序时，若这篇帖子有多页且不在末页，直接跳到末页——倒序的意义就是先看最新
+    // 切到倒序时，若这篇帖子有多页且末页还没加载，直接跳到末页——倒序的意义就是先看最新
     val onToggleDesc: (Boolean) -> Unit = { next ->
-        repo.setThreadDesc(next)
-        val d = detail
-        if (next && d != null && d.totalPages > 1 && d.page != d.totalPages) {
-            vm.goPage(d.totalPages)
-            ctx.toast("已切到倒序，并跳到最后一页")
-        }
+        vm.setDesc(next)
+        if (next && vm.totalPages > 1) ctx.toast("已切到倒序，并跳到最后一页")
         scope.launch {
             delay(120)
             runCatching { listState.scrollToItem(0) }
@@ -144,7 +147,11 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                     modifier = Modifier.size(21.dp)
                 )
             }
-            IconButton(onClick = { vm.load(detail?.page ?: 1, true) }) {
+            IconButton(onClick = {
+                // 刷新当前所在页；已加载的后续页会被清掉，重新滚到底再追加
+                vm.load(vm.page, true)
+                scope.launch { runCatching { listState.scrollToItem(0) } }
+            }) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
             }
         },
@@ -175,89 +182,53 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                 detail == null ->
                     Column(Modifier.fillMaxSize().padding(top = top)) { EmptyBox("没有内容", "可以刷新试试") }
 
-                else -> LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(
-                        start = GlhubSpace.page,
-                        end = GlhubSpace.page,
-                        top = top,
-                        bottom = 96.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(GlhubSpace.gap)
-                ) {
-                    item {
-                        GlhubCard {
-                            Text(
-                                detail.title,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                lineHeight = 26.sp
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Tag("${detail.replies ?: "0"} 回复", MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(6.dp))
-                                Tag("${detail.views ?: "0"} 浏览", MaterialTheme.colorScheme.tertiary)
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                // 页码即跳页入口：点开可以输页码，也能一步到首页/末页
-                                PageChip(
-                                    current = detail.page,
-                                    total = detail.totalPages,
-                                    onClick = if (detail.totalPages > 1) ({ jumpOpen = true }) else null
-                                )
-                                Spacer(Modifier.weight(1f))
-                                OrderChip(desc = desc, onToggle = onToggleDesc)
-                            }
-                        }
-                    }
+                else -> Column(Modifier.fillMaxSize().padding(top = top)) {
+                    // 吸顶头部：标题、回复/浏览数、页码胶囊、排序胶囊始终固定在顶栏下方，
+                    // 楼层在它下面滚动；页码胶囊与列表滚动联动（见上面的 snapshotFlow）
+                    ThreadHeader(
+                        detail = detail,
+                        page = vm.page,
+                        totalPages = vm.totalPages,
+                        desc = desc,
+                        onJump = { jumpOpen = true },
+                        onToggleDesc = onToggleDesc,
+                    )
 
-                    if (!detail.notice.isNullOrBlank()) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(
+                            start = GlhubSpace.page,
+                            end = GlhubSpace.page,
+                            top = GlhubSpace.gap,
+                            bottom = 96.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(GlhubSpace.gap)
+                    ) {
+                        itemsIndexed(
+                            items = vm.posts,
+                            key = { _, e -> e.post.pid },
+                            contentType = { _, _ -> "post" },
+                        ) { _, entry ->
+                            PostCard(entry.post, onImageClick = { viewerUrl = it })
+                        }
+
                         item {
-                            Text(
-                                detail.notice!!,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                                fontSize = GlhubText.secondary,
-                                lineHeight = 20.sp,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-
-                    itemsIndexed(
-                        items = shownPosts,
-                        key = { _, p -> p.pid },
-                        contentType = { _, _ -> "post" },
-                    ) { _, post ->
-                        PostCard(post, onImageClick = { viewerUrl = it })
-                    }
-
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                            Pager(
-                                current = detail.page,
-                                total = detail.totalPages,
-                                onPrev = {
-                                    vm.goPage(detail.page - 1)
-                                    scope.launch { listState.animateScrollToItem(0) }
-                                },
-                                onNext = {
-                                    vm.goPage(detail.page + 1)
-                                    scope.launch { listState.animateScrollToItem(0) }
-                                },
-                                onJump = { jumpOpen = true },
-                                onLast = {
-                                    vm.goPage(detail.totalPages)
-                                    scope.launch { listState.animateScrollToItem(0) }
-                                },
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            if (vm.loading) {
-                                Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.Center) {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                if (vm.loadingMore || vm.loading) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(8.dp),
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                    }
+                                } else if (!vm.hasMore) {
+                                    Text(
+                                        "— 已经到底了 —",
+                                        modifier = Modifier.fillMaxWidth(),
+                                        fontSize = GlhubText.tag,
+                                        color = metaColor(),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
                                 }
                             }
                         }
@@ -294,8 +265,7 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                         }
                     }
                 }
-            },
-        )
+            },        )
         // 面板滑上来之后再抢焦点，避免键盘与动画抢时序
         LaunchedEffect(Unit) {
             delay(320)
@@ -305,12 +275,12 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
 
     if (jumpOpen && detail != null) {
         JumpPageDialog(
-            current = detail.page,
-            total = detail.totalPages,
+            current = vm.page,
+            total = vm.totalPages,
             onDismiss = { jumpOpen = false },
             onGo = { target ->
                 jumpOpen = false
-                if (target != detail.page) {
+                if (target != vm.page) {
                     vm.goPage(target)
                     scope.launch { listState.animateScrollToItem(0) }
                 }
@@ -320,6 +290,63 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
 
     viewerUrl?.let { url ->
         ImageViewerDialog(url = url, onDismiss = { viewerUrl = null })
+    }
+}
+
+/**
+ * 吸顶的头部：标题、回复/浏览数、页码胶囊（跳页入口）、排序胶囊。
+ *
+ * 它不参与列表滚动，始终固定在半透明顶栏下方；列表滚动时页码胶囊会跟着当前视口所在的页变化，
+ * 点页码胶囊可以输入页码或一键到首页/末页。
+ */
+@Composable
+private fun ThreadHeader(
+    detail: com.geekrainy.glhub.data.ThreadDetail,
+    page: Int,
+    totalPages: Int,
+    desc: Boolean,
+    onJump: () -> Unit,
+    onToggleDesc: (Boolean) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = GlhubSpace.page)
+            .padding(bottom = GlhubSpace.gap)
+    ) {
+        Text(
+            detail.title,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 24.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tag("${detail.replies ?: "0"} 回复", MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(6.dp))
+            Tag("${detail.views ?: "0"} 浏览", MaterialTheme.colorScheme.tertiary)
+            Spacer(Modifier.weight(1f))
+            // 页码即跳页入口：点开可以输页码，也能一步到首页/末页
+            PageChip(
+                current = page,
+                total = totalPages,
+                onClick = if (totalPages > 1) onJump else null
+            )
+            Spacer(Modifier.width(6.dp))
+            OrderChip(desc = desc, onToggle = onToggleDesc)
+        }
+        if (!detail.notice.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                detail.notice!!,
+                fontSize = GlhubText.meta,
+                lineHeight = 18.sp,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
     }
 }
 

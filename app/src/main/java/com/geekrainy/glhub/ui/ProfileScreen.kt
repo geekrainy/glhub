@@ -96,7 +96,7 @@ fun ProfileScreen(
 
     GlhubScaffold(
         title = "我的",
-        subtitle = "glhub · 高楼迷非官方客户端"
+        subtitle = "GLHub · 高楼迷非官方客户端"
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),

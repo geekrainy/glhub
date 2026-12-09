@@ -85,6 +85,15 @@ data class PostItem(
     val isOp: Boolean = false,
 )
 
+/**
+ * 列表里的一条楼层，带上它属于第几页。
+ *
+ * 帖子详情是「滚动到底自动加载下一页」的模式，一屏里可能同时存在好几页的楼层；
+ * 顶部吸顶的页码胶囊要显示「当前看到的是第几页」，就得知道每条楼层来自哪一页。
+ */
+@Immutable
+data class PostEntry(val page: Int, val post: PostItem)
+
 @Immutable
 data class Crumb(val name: String, val url: String?)
 
@@ -117,5 +126,17 @@ data class ThreadDetail(
 )
 
 data class LoginState(val uid: Long, val username: String, val avatar: String? = null)
+
+/**
+ * 这条帖子是否「已访问且之后没有新回复」。
+ *
+ * [seen] 是访问时的回复数，列表里的回复数没超过它才算已读；一旦有人新回复，
+ * 回复数变大，就重新按未读处理。取不到回复数时一律当未读，避免误标。
+ */
+fun Map<Long, Int>.seenWithoutNewReplies(tid: Long, replies: String?): Boolean {
+    val seen = this[tid] ?: return false
+    val now = replies?.filter { it.isDigit() }?.toIntOrNull() ?: return false
+    return now <= seen
+}
 
 data class ActionResult(val ok: Boolean, val message: String)

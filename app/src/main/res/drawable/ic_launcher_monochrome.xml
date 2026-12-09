@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Monochrome layer for Android 13+ themed icons (system tints it).
-     Alpha keeps the distant layer lighter so the depth survives. -->
+     Same silhouette as the colour foreground; alpha keeps the distant layer lighter. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -9,8 +9,11 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#73FFFFFF"
-        android:pathData="M24.8,115V58.84A1.44,1.44 0 0 1 26.24,57.4H40.16A1.44,1.44 0 0 1 41.6,58.84V115Z M44.8,115V45.24A1.44,1.44 0 0 1 46.24,43.8H60.16A1.44,1.44 0 0 1 61.6,45.24V115Z M64.8,115V62.04A1.44,1.44 0 0 1 66.24,60.6H81.76A1.44,1.44 0 0 1 83.2,62.04V115Z" />
+        android:pathData="M36.4,75.5V57.1A1.1,1.1 0 0 1 37.5,56H39.9A1.1,1.1 0 0 1 41,57.1V75.5Z M42.8,75.5V46.1A1.1,1.1 0 0 1 43.9,45H46.7A1.1,1.1 0 0 1 47.8,46.1V75.5Z M49.8,75.5V44.1A1.1,1.1 0 0 1 50.9,43H53.9A1.1,1.1 0 0 1 55,44.1V75.5Z M55.8,75.5V53.1A1.1,1.1 0 0 1 56.9,52H59.7A1.1,1.1 0 0 1 60.8,53.1V75.5Z M61.6,75.5V47.1A1.1,1.1 0 0 1 62.7,46H65.5A1.1,1.1 0 0 1 66.6,47.1V75.5Z M67.4,75.5V55.1A1.1,1.1 0 0 1 68.5,54H71.5A1.1,1.1 0 0 1 72.6,55.1V75.5Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M30.4,115V65.24A1.44,1.44 0 0 1 31.84,63.8H43.36A1.44,1.44 0 0 1 44.8,65.24V115Z M48.8,115V36.44A1.44,1.44 0 0 1 50.24,35H61.76A1.44,1.44 0 0 1 63.2,36.44V115Z M68.8,115V55.64A1.44,1.44 0 0 1 70.24,54.2H80.96A1.44,1.44 0 0 1 82.4,55.64V115Z" />
+        android:pathData="M33.5,75.5V62.1A1.1,1.1 0 0 1 34.6,61H36.9A1.1,1.1 0 0 1 38,62.1V75.5Z M39,75.5V52.1A1.1,1.1 0 0 1 40.1,51H42.9A1.1,1.1 0 0 1 44,52.1V75.5Z M45,75.5V37.1A1.1,1.1 0 0 1 46.1,36H49.9A1.1,1.1 0 0 1 51,37.1V75.5Z M52,75.5V50.1A1.1,1.1 0 0 1 53.1,49H55.1A1.1,1.1 0 0 1 56.2,50.1V75.5Z M57.2,75.5V42.1A1.1,1.1 0 0 1 58.3,41H61.7A1.1,1.1 0 0 1 62.8,42.1V75.5Z M63.8,75.5V56.1A1.1,1.1 0 0 1 64.9,55H67.7A1.1,1.1 0 0 1 68.8,56.1V75.5Z M69.8,75.5V47.1A1.1,1.1 0 0 1 70.9,46H73.4A1.1,1.1 0 0 1 74.5,47.1V75.5Z M47.5,75.5V30.5A0.5,0.5 0 0 1 48,30H48A0.5,0.5 0 0 1 48.5,30.5V75.5Z M59.6,75.5V35.5A0.5,0.5 0 0 1 60.1,35H59.9A0.5,0.5 0 0 1 60.4,35.5V75.5Z" />
+    <path
+        android:fillColor="#CCFFFFFF"
+        android:pathData="M30.25,74H77.75A0.75,0.75 0 0 1 77.75,75.5H30.25A0.75,0.75 0 0 1 30.25,74Z" />
 </vector>

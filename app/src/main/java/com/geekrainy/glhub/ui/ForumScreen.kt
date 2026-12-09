@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -66,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.geekrainy.glhub.data.SortMode
 import com.geekrainy.glhub.data.ThreadItem
+import com.geekrainy.glhub.data.seenWithoutNewReplies
 import com.geekrainy.glhub.vm.ForumVm
 import com.geekrainy.glhub.vm.appVm
 import kotlinx.coroutines.CoroutineScope
@@ -87,10 +87,12 @@ fun ForumScreen(
     val repo = rememberRepo()
     val subs by repo.subs.collectAsState()
     val pinnedIds by repo.pinned.collectAsState()
+    val visited by repo.visited.collectAsState()
     val subscribed = subs.forums.any { it.fid == fid }
     val isPinned = pinnedIds.contains(fid)
     val ctx = LocalContext.current
-    val listState = rememberLazyListState()
+    // 滚动状态跟着 ViewModel 走，从帖子详情返回时才能停在原来的位置
+    val listState = vm.listState
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(fid) { vm.ensureLoaded() }
@@ -102,9 +104,9 @@ fun ForumScreen(
             }
     }
 
-    // 切换排序/分类后回到列表顶部（只在筛选条件变化时触发，翻页加载时不打扰）
+    // 切换排序/分类后回到列表顶部（只在筛选条件真的变了时触发；从帖子详情返回不会误触发）
     LaunchedEffect(vm.filter) {
-        if (vm.filtered) runCatching { listState.scrollToItem(0) }
+        if (vm.shouldScrollTop()) runCatching { listState.scrollToItem(0) }
     }
 
     GlhubScaffold(
@@ -256,7 +258,11 @@ fun ForumScreen(
                         }
                     }
                     items(vm.threads, key = { it.tid }, contentType = { "thread" }) { item ->
-                        ThreadCard(item) { onOpenThread(item.tid) }
+                        ThreadCard(
+                            item = item,
+                            visited = visited.seenWithoutNewReplies(item.tid, item.replies),
+                            onClick = { onOpenThread(item.tid) }
+                        )
                     }
                     item {
                         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -513,10 +519,16 @@ private fun CategoryChip(text: String, selected: Boolean, onClick: () -> Unit, c
     )
 }
 
+/**
+ * 帖子列表卡片。
+ *
+ * [visited] 为 true 表示看过且之后没有新回复：标题与预览降一档对比度，并打一个「已读」角标。
+ * 有人新回复后回复数会超过记录值，[visited] 变回 false，卡片恢复成未读样式。
+ */
 @Composable
-private fun ThreadCard(item: ThreadItem, onClick: () -> Unit) {
+private fun ThreadCard(item: ThreadItem, visited: Boolean, onClick: () -> Unit) {
     GlhubCard(onClick = onClick) {
-        if (item.badges.isNotEmpty()) {
+        if (item.badges.isNotEmpty() || visited) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
                 item.badges.forEach { b ->
                     Tag(
@@ -524,6 +536,7 @@ private fun ThreadCard(item: ThreadItem, onClick: () -> Unit) {
                         if (b.contains("置顶")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
                     )
                 }
+                if (visited) Tag("已读", MaterialTheme.colorScheme.outline)
             }
         }
         Text(
@@ -532,7 +545,9 @@ private fun ThreadCard(item: ThreadItem, onClick: () -> Unit) {
             fontWeight = FontWeight.Medium,
             lineHeight = 22.sp,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            color = if (visited) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.onSurface
         )
         if (!item.preview.isNullOrBlank()) {
             Spacer(Modifier.height(5.dp))
@@ -540,7 +555,7 @@ private fun ThreadCard(item: ThreadItem, onClick: () -> Unit) {
                 item.preview,
                 fontSize = GlhubText.secondary,
                 lineHeight = 19.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (visited) metaColor() else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

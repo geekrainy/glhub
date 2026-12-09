@@ -107,6 +107,25 @@ class Repo(context: Context) {
     fun history(): List<ThreadItem> = store.history()
     fun clearHistory() = store.clearHistory()
 
+    // ---------------- 已访问标记 ----------------
+
+    /** tid -> 访问时的回复数。列表据此判断「已读且没有新回复」 */
+    private val _visited = MutableStateFlow(store.visited())
+    val visited: StateFlow<Map<Long, Int>> = _visited.asStateFlow()
+
+    /** 打开帖子详情、拿到回复数后调用。[replies] 取不到就传负数，本次不记录 */
+    fun markVisited(tid: Long, replies: Int) {
+        if (replies < 0) return
+        if (_visited.value[tid] == replies) return
+        store.markVisited(tid, replies)
+        _visited.value = store.visited()
+    }
+
+    fun clearVisited() {
+        store.clearVisited()
+        _visited.value = emptyMap()
+    }
+
     fun logout() {
         api.logout()
         _login.value = null

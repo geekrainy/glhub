@@ -5,6 +5,7 @@ import com.geekrainy.glhub.data.Seg
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,6 +68,26 @@ class ParserTest {
         assertTrue("正文片段", d.posts.first().segments.any { it is Seg.Text })
         assertTrue("头像/uid", d.posts.first().uid != null)
         assertTrue("面包屑", d.crumbs.size >= 3)
+    }
+
+    /**
+     * 引用块的结构是 `引用: <a>用户名 发表于 时间</a><br />被引用的内容`。
+     * 只去掉「引用」前缀会剩下一个冒号顶在用户名前面，这里确认冒号被一起去掉、换行也保留。
+     */
+    @Test
+    fun `引用块不带前导冒号且保留换行`() {
+        val d = Parser.threadDetail(doc("thread.html"), 1267802)
+        val quotes = d.posts.flatMap { it.segments }.filterIsInstance<Seg.Quote>()
+        println("quotes=" + quotes.size)
+        quotes.take(2).forEach { println("  -> " + it.text.replace("\n", " ⏎ ")) }
+        assertTrue("应有引用块", quotes.isNotEmpty())
+        quotes.forEach { q ->
+            assertFalse("不应以冒号开头：${q.text.take(20)}", q.text.trimStart().startsWith(":"))
+            assertFalse("不应以全角冒号开头：${q.text.take(20)}", q.text.trimStart().startsWith("："))
+            assertFalse("不应残留「引用」前缀：${q.text.take(20)}", q.text.trimStart().startsWith("引用"))
+        }
+        // 「发表于」后面才是被引用的正文，换行要留住，不能挤成一行
+        assertTrue("引用内容应保留换行", quotes.any { it.text.contains('\n') })
     }
 
     @Test

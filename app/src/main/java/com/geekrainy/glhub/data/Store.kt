@@ -74,6 +74,9 @@ class Store(context: Context) {
 
     companion object {
         const val MAX_PINNED = 1
+
+        /** 已访问记录上限，够用又不至于把 SharedPreferences 撑大 */
+        const val MAX_VISITED = 500
     }
 
     // ---- 订阅 / 收藏 ----
@@ -160,6 +163,35 @@ class Store(context: Context) {
     }
 
     fun clearHistory() = prefs.edit().remove("history").apply()
+
+    // ---- 已访问标记 ----
+
+    /**
+     * 访问过的帖子：tid -> 访问时的回复数。
+     *
+     * 只存「看过」这件事不够——之后有人回复了就应该重新变成未读，所以把当时的回复数一起记下来，
+     * 列表里拿现在的回复数跟它比：没变多才算已读。
+     */
+    fun visited(): Map<Long, Int> = runCatching {
+        val arr = JSONArray(prefs.getString("visited", "[]"))
+        buildMap {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                put(o.getLong("tid"), o.optInt("replies", 0))
+            }
+        }
+    }.getOrDefault(emptyMap())
+
+    /** 记一次访问；最近访问的排在前面，超出上限的旧记录丢弃 */
+    fun markVisited(tid: Long, replies: Int) {
+        val list = (listOf(tid to replies) + visited().toList().filterNot { it.first == tid })
+            .take(MAX_VISITED)
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("tid", it.first).put("replies", it.second)) }
+        prefs.edit().putString("visited", arr.toString()).apply()
+    }
+
+    fun clearVisited() = prefs.edit().remove("visited").apply()
 
     // ---- 更新检测 ----
 

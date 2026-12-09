@@ -26,9 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,16 +33,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.geekrainy.glhub.data.Store
+import com.geekrainy.glhub.vm.SubsVm
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
     val repo = rememberRepo()
+    // 滚动位置与当前标签放在 ViewModel 里：从帖子详情返回时本页会重新创建，remember 的状态都会丢
+    val vm: SubsVm = viewModel()
+    val listState = vm.listState
+    val tab = vm.tab
     val subs by repo.subs.collectAsState()
     val pinnedIds by repo.pinned.collectAsState()
     val ctx = LocalContext.current
-    var tab by remember { mutableStateOf(0) }
 
     GlhubScaffold(
         title = "我的收藏",
@@ -54,6 +56,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
         val top = LocalTopBarSpace.current
         val bottom = LocalBottomBarSpace.current
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = GlhubSpace.page,
@@ -73,7 +76,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                 ) {
                     Tab(
                         selected = tab == 0,
-                        onClick = { tab = 0 },
+                        onClick = { vm.tab = 0 },
                         text = {
                             Text(
                                 "板块订阅",
@@ -84,7 +87,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                     )
                     Tab(
                         selected = tab == 1,
-                        onClick = { tab = 1 },
+                        onClick = { vm.tab = 1 },
                         text = {
                             Text(
                                 "帖子收藏",

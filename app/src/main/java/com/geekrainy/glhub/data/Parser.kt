@@ -252,7 +252,7 @@ object Parser {
                         }
                         node.hasClass("quote") -> {
                             flush()
-                            val q = node.text().replace('\u00A0', ' ').trim().removePrefix("引用").trim()
+                            val q = quoteText(node)
                             // 游客的「附件需登录」提示不是引用内容，直接忽略
                             if (q.isNotBlank() && !q.contains("需要登录才可以下载或查看附件")) {
                                 segs += Seg.Quote(q.take(600))
@@ -271,6 +271,37 @@ object Parser {
         walk(root)
         flush()
         return segs
+    }
+
+    /**
+     * 引用块的文字。
+     *
+     * Discuz 的结构是 `<div class="grey quote"><blockquote>引用: <a>用户名 发表于 时间</a><br />被引用的内容</blockquote></div>`。
+     * 直接 `text()` 有两个问题：一是 `<br>` 被吃成空格，引用内容和「发表于」挤成一行；
+     * 二是只 `removePrefix("引用")` 会剩下一个冒号顶在用户名前面（"：rexlee 发表于 …"）。
+     * 这里自己遍历节点保留换行，并把「引用」连同后面紧跟的冒号一起去掉。
+     */
+    private fun quoteText(node: Element): String {
+        val sb = StringBuilder()
+
+        fun walk(el: Element) {
+            for (child in el.childNodes()) {
+                when {
+                    child is org.jsoup.nodes.TextNode -> sb.append(child.text())
+                    child is Element && child.tagName() == "br" -> sb.append('\n')
+                    child is Element -> walk(child)
+                }
+            }
+        }
+        walk(node)
+        return sb.toString()
+            .replace('\u00A0', ' ')
+            .replace('\u3000', ' ')
+            .replace(Regex("[ \t]{2,}"), " ")
+            .replace(Regex("[ \t]*\n[ \t\n]*"), "\n")
+            .trim()
+            .replace(Regex("^引用\\s*[:：]?\\s*"), "")
+            .trim()
     }
 
     private fun isIcon(url: String): Boolean {

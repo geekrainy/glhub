@@ -51,7 +51,7 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
     LaunchedEffect(Unit) { vm.ensureLoaded() }
 
     GlhubScaffold(
-        title = "glhub",
+        title = "GLHub",
         subtitle = "高楼迷论坛 · 摩天大楼 城市建设 商业地产",
         actions = {
             IconButton(onClick = { vm.load(true) }) {
@@ -80,6 +80,7 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
                     modifier = Modifier.fillMaxSize()
                 ) {
                     LazyColumn(
+                        state = vm.listState,
                         contentPadding = PaddingValues(
                             start = GlhubSpace.page,
                             end = GlhubSpace.page,
@@ -101,7 +102,7 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
                         }
                         item {
                             Text(
-                                "glhub · 内容来自 gaoloumi.cc 手机版页面",
+                                "GLHub · 内容来自 gaoloumi.cc 手机版页面",
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                 fontSize = GlhubText.tag,
                                 color = metaColor(),
