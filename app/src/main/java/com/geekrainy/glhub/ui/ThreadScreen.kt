@@ -324,18 +324,22 @@ private fun ThreadHeader(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(8.dp))
+        // 第一行：回复数 + 浏览数
         Row(verticalAlignment = Alignment.CenterVertically) {
             Tag("${detail.replies ?: "0"} 回复", MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(6.dp))
             Tag("${detail.views ?: "0"} 浏览", MaterialTheme.colorScheme.tertiary)
-            Spacer(Modifier.weight(1f))
-            // 页码即跳页入口：点开可以输页码，也能一步到首页/末页
+        }
+        Spacer(Modifier.height(6.dp))
+        // 第二行：页码（跳页入口）+ 排序切换。
+        // 之前把回复/浏览/页码/排序挤在一行，帖子数据一长排序胶囊就被挤成竖排文字，所以拆成两行。
+        Row(verticalAlignment = Alignment.CenterVertically) {
             PageChip(
                 current = page,
                 total = totalPages,
                 onClick = if (totalPages > 1) onJump else null
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.weight(1f))
             OrderChip(desc = desc, onToggle = onToggleDesc)
         }
         if (!detail.notice.isNullOrBlank()) {
@@ -366,7 +370,9 @@ private fun PageChip(current: Int, total: Int, onClick: (() -> Unit)?) {
             "第 $current / $total 页",
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
-            color = accent
+            color = accent,
+            maxLines = 1,
+            softWrap = false
         )
         if (onClick != null) {
             Icon(
@@ -405,7 +411,9 @@ private fun OrderChip(desc: Boolean, onToggle: (Boolean) -> Unit) {
             if (desc) "最新在前" else "楼层正序",
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
-            color = accent
+            color = accent,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

@@ -372,7 +372,14 @@ fun Tag(text: String, color: Color, filled: Boolean = false) {
             .background(bg)
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
-        Text(text, color = fg, fontSize = GlhubText.tag, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(
+            text,
+            color = fg,
+            fontSize = GlhubText.tag,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
