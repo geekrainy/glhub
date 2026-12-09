@@ -96,7 +96,7 @@ keyPassword=...
 
 | Secret | 内容 |
 | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | keystore 文件的 base64（`base64 -i glhub-release.jks \| pbcopy`） |
+| `ANDROID_KEYSTORE_BASE64` | keystore 的 base64：macOS 执行 `base64 -i glhub-release.jks -o ks.b64`，把 `ks.b64` 内容整段粘贴 |
 | `ANDROID_KEYSTORE_PASSWORD` | storePassword |
 | `ANDROID_KEY_ALIAS` | keyAlias |
 | `ANDROID_KEY_PASSWORD` | keyPassword（与 storePassword 相同可省略） |
