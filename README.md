@@ -5,6 +5,9 @@
 用 Kotlin + Jetpack Compose 写成，直接解析论坛手机版页面，把 Discuz! 的网页变成原生的浏览、回帖与订阅体验。
 仓库：[github.com/geekrainy/glhub](https://github.com/geekrainy/glhub)
 
+[![Build](https://github.com/geekrainy/glhub/actions/workflows/build.yml/badge.svg)](https://github.com/geekrainy/glhub/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 ![论坛首页](docs/screenshots/01-论坛首页.png)
 
 > [!IMPORTANT]
@@ -78,6 +81,37 @@ keyPassword=...
 ```
 
 没有该文件时 `assembleRelease` 会产出未签名包。用 Android Studio 直接打开工程根目录亦可运行。
+
+## 持续集成
+
+`.github/workflows/build.yml` 定义了三类触发：
+
+| 触发 | 行为 |
+| --- | --- |
+| push 到 `main` / 任意 PR | 跑解析层单元测试 → 构建 → 上传 `glhub-apk` artifact（保留 30 天） |
+| 手动 `workflow_dispatch` | 同上，可在 Actions 页面点按钮触发 |
+| 推送 `v*` 标签 | 构建 → 自动创建 GitHub Release，附带 APK、`.sha256` 与从 `CHANGELOG.md` 提取的发布说明 |
+
+签名走仓库 Secrets（未配置时自动降级为 debug 未签名包，且**不会**发布 Release）：
+
+| Secret | 内容 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | keystore 文件的 base64（`base64 -i glhub-release.jks \| pbcopy`） |
+| `ANDROID_KEYSTORE_PASSWORD` | storePassword |
+| `ANDROID_KEY_ALIAS` | keyAlias |
+| `ANDROID_KEY_PASSWORD` | keyPassword（与 storePassword 相同可省略） |
+
+发版流程：
+
+```bash
+# 1. 改 app/build.gradle.kts 的 versionCode / versionName
+# 2. 在 CHANGELOG.md 顶部加一节 "## x.y.z — 日期"
+git commit -am "release: x.y.z"
+git tag v1.3.0           # 与 versionName 保持一致
+git push origin main --tags
+```
+
+标签推送后几分钟内 Release 就会带着 APK 出现在 Releases 页。
 
 ## 技术实现
 

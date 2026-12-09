@@ -1,0 +1,150 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 默认只读；发布 job 单独申请写权限
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 构建 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.apk.outputs.version }}
+      signed: ${{ steps.keystore.outputs.signed }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 安装编译所需平台与构建工具
+        run: |
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null
+          echo "SDK 根目录: ${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+
+      - name: 配置 Gradle（含缓存）
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 解析层单元测试
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: 还原签名密钥
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "${KEYSTORE_B64}" ] || [ -z "${STORE_PASS}" ] || [ -z "${KEY_ALIAS}" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=未配置签名密钥::缺少 ANDROID_KEYSTORE_BASE64 等 Secrets，本次将产出 debug APK"
+            exit 0
+          fi
+          echo "${KEYSTORE_B64}" | base64 -d > glhub-release.jks
+          printf 'storeFile=glhub-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$STORE_PASS" "$KEY_ALIAS" "${KEY_PASS:-$STORE_PASS}" > keystore.properties
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "已注入签名配置（alias=${KEY_ALIAS}）"
+
+      - name: 构建 Release（已签名）
+        if: steps.keystore.outputs.signed == 'true'
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: 构建 Debug（无签名密钥时兜底）
+        if: steps.keystore.outputs.signed != 'true'
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: 整理产物
+        id: apk
+        run: |
+          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            SRC="app/build/outputs/apk/release/app-release.apk"
+            OUT="glhub-${VERSION}.apk"
+          else
+            SRC="app/build/outputs/apk/debug/app-debug.apk"
+            OUT="glhub-${VERSION}-debug-unsigned.apk"
+          fi
+          cp "$SRC" "$OUT"
+          sha256sum "$OUT" > "$OUT.sha256"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "signed=${{ steps.keystore.outputs.signed }}" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: glhub-apk
+          path: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.path }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: 发布 Release
+    needs: build
+    # 只有打 v* 标签、且签名密钥可用时才发布，避免把未签名包当成正式版发出去
+    if: startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 下载构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: glhub-apk
+
+      - name: 从 CHANGELOG 提取发布说明
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          awk -v ver="$TAG" '
+            /^## / { p = ($0 ~ ("^## " ver "([ 　—-]|$)")) }
+            p { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "## ${GITHUB_REF_NAME}" > release-notes.md
+            echo "" >> release-notes.md
+            echo "详见 [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md)。" >> release-notes.md
+          fi
+          echo "--- 发布说明 ---"
+          cat release-notes.md
+          echo "" >> release-notes.md
+          echo "---" >> release-notes.md
+          echo "安装包校验：见同名 \`.sha256\` 文件。" >> release-notes.md
+          echo "> 非官方客户端，使用前请阅读 [免责声明](https://github.com/${GITHUB_REPOSITORY}/blob/main/DISCLAIMER.md)。" >> release-notes.md
+
+      - name: 创建 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: glhub ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: |
+            *.apk
+            *.sha256
+          fail_on_unmatched_files: true
