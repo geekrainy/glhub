@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -173,7 +174,7 @@ fun ForumScreen(
         val bottom = LocalBottomBarSpace.current
         when {
             // 首次请求还没回来：只显示筛选条 + 加载态，不会误报「这个板块还没有帖子」
-            vm.threads.isEmpty() && (vm.loading || !vm.loaded) ->
+            vm.threads.isEmpty() && (vm.loading || vm.filling || !vm.loaded) ->
                 Column(Modifier.fillMaxSize().padding(top = top).padding(horizontal = GlhubSpace.page)) {
                     FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
                     LoadingBox("正在读取帖子列表…")
@@ -183,6 +184,22 @@ fun ForumScreen(
                 Column(Modifier.fillMaxSize().padding(top = top).padding(horizontal = GlhubSpace.page)) {
                     FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
                     ErrorBox(vm.error!!) { vm.load(1) }
+                }
+
+            // 服务端有帖子、只是全被「隐藏置顶帖」过滤掉了：给一句准确的说明 + 一键恢复
+            vm.allHiddenSticky ->
+                Column(Modifier.fillMaxSize().padding(top = top).padding(horizontal = GlhubSpace.page)) {
+                    FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
+                    EmptyBox(
+                        text = "这一页全是置顶帖",
+                        hint = "已按你的设定隐藏置顶帖（共 ${vm.hiddenStickyCount} 条），后面几页也没有普通帖子",
+                        action = {
+                            Button(
+                                onClick = { vm.toggleSticky() },
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("显示置顶帖") }
+                        }
+                    )
                 }
 
             vm.threads.isEmpty() && vm.filtered ->
@@ -197,7 +214,7 @@ fun ForumScreen(
                     EmptyBox("这个板块还没有帖子", "可以刷新试试")
                 }
 
-            else -> PullToRefreshBox(
+            else -> GlhubPullToRefresh(
                 isRefreshing = vm.refreshing,
                 onRefresh = { vm.load(vm.page, true) },
                 modifier = Modifier.fillMaxSize()
@@ -220,7 +237,7 @@ fun ForumScreen(
                     if (vm.subForums.isNotEmpty()) {
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(vm.subForums) { sub ->
+                                items(vm.subForums, key = { it.fid }, contentType = { "subforum" }) { sub ->
                                     Surface(
                                         color = MaterialTheme.colorScheme.surface,
                                         shape = RoundedCornerShape(20.dp),
@@ -238,7 +255,7 @@ fun ForumScreen(
                             }
                         }
                     }
-                    items(vm.threads, key = { it.tid }) { item ->
+                    items(vm.threads, key = { it.tid }, contentType = { "thread" }) { item ->
                         ThreadCard(item) { onOpenThread(item.tid) }
                     }
                     item {
@@ -445,7 +462,7 @@ private fun FilterBar(
                         }
                     )
                 }
-                items(vm.types, key = { it.typeId }) { type ->
+                items(vm.types, key = { it.typeId }, contentType = { "type" }) { type ->
                     CategoryChip(
                         text = type.name,
                         count = type.count,

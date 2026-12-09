@@ -74,7 +74,7 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
                         EmptyBox("暂无板块数据", "可以刷新试试")
                     }
 
-                else -> PullToRefreshBox(
+                else -> GlhubPullToRefresh(
                     isRefreshing = vm.refreshing,
                     onRefresh = { vm.load(true) },
                     modifier = Modifier.fillMaxSize()
@@ -88,7 +88,7 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
                         ),
                         verticalArrangement = Arrangement.spacedBy(GlhubSpace.gap)
                     ) {
-                        items(vm.groups) { group ->
+                        items(vm.groups, key = { it.name }, contentType = { "group" }) { group ->
                             GroupCard(
                                 group = group,
                                 subscribed = { fid -> subs.forums.any { it.fid == fid } },

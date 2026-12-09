@@ -1,7 +1,15 @@
 package com.geekrainy.glhub.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -22,36 +30,56 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import coil.request.ImageRequest
 import com.geekrainy.glhub.data.Seg
 import dev.chrisbanes.haze.HazeState
@@ -255,6 +283,42 @@ fun Modifier.softCardShadow(shape: Shape): Modifier {
 }
 
 /**
+ * 带顶栏避让的下拉刷新容器。
+ *
+ * Material3 的 `PullToRefreshBox` 默认把指示器贴在内容区顶端，而我们的顶栏是浮在内容之上的
+ * 模糊层（内容从状态栏下方就开始铺），于是下拉出来的转圈会被顶栏整块盖住。
+ * 这里把指示器下移到顶栏下沿（[LocalTopBarSpace]），下拉时才能看见。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GlhubPullToRefresh(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val state = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        state = state,
+        modifier = modifier,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = state,
+                isRefreshing = isRefreshing,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = LocalTopBarSpace.current),
+                containerColor = MaterialTheme.colorScheme.surface,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        },
+        content = content,
+    )
+}
+
+/**
  * 全站统一的卡片：16dp 圆角 + 柔和投影，不描边。
  * 之前各页面的卡片有 14/16 两种圆角、有的带描边有的不带，这里收敛成一种。
  */
@@ -429,9 +493,15 @@ fun Avatar(url: String?, name: String, size: Int = 36) {
 /**
  * 帖子正文渲染：文本段落 + 图片 + 引用块。
  * 阅读舒适度优先：正文 15sp / 25sp 行高，段间 10dp，引用块缩进并降低对比，图片圆角 12dp。
+ *
+ * [onImageClick] 传入时图片可点（点开全屏看图）；不传就是纯展示。
  */
 @Composable
-fun PostBody(segments: List<Seg>, modifier: Modifier = Modifier) {
+fun PostBody(
+    segments: List<Seg>,
+    modifier: Modifier = Modifier,
+    onImageClick: (String) -> Unit = {},
+) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         segments.forEach { seg ->
             when (seg) {
@@ -466,19 +536,141 @@ fun PostBody(segments: List<Seg>, modifier: Modifier = Modifier) {
                     }
                 }
 
-                is Seg.Image -> AsyncImage(
-                    model = ImageRequest.Builder(androidx.compose.ui.platform.LocalContext.current)
-                        .data(seg.url)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillWidth,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .heightIn(min = 60.dp)
-                )
+                is Seg.Image -> {
+                    val ctx = LocalContext.current
+                    val request = remember(seg.url) {
+                        ImageRequest.Builder(ctx).data(seg.url).crossfade(true).build()
+                    }
+                    SubcomposeAsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillWidth,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onImageClick(seg.url) },
+                        // 加载中给一块闪动骨架，而不是一片空白（论坛图片通常几百 KB，弱网下要等好几秒）
+                        loading = { ImageSkeleton(Modifier.fillMaxWidth().height(180.dp)) },
+                        error = { ImageFailedBox() },
+                        success = { SubcomposeAsyncImageContent() },
+                    )
+                }
             }
+        }
+    }
+}
+
+/** 图片加载中的骨架：一条来回扫的高光，尺寸与图片占位一致，避免「图来了才撑开」的跳动 */
+@Composable
+fun ImageSkeleton(modifier: Modifier = Modifier) {
+    val base = MaterialTheme.colorScheme.surfaceVariant
+    val highlight = MaterialTheme.colorScheme.surface
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val shift by transition.animateFloat(
+        initialValue = -500f,
+        targetValue = 1500f,
+        animationSpec = infiniteRepeatable(animation = tween(1300, easing = LinearEasing)),
+        label = "skeleton-shift",
+    )
+    Box(
+        modifier.background(
+            Brush.horizontalGradient(
+                colors = listOf(base, highlight, base),
+                startX = shift,
+                endX = shift + 500f,
+            )
+        )
+    )
+}
+
+/** 图片加载失败（403、图挂了、游客看不了）时的占位 */
+@Composable
+private fun ImageFailedBox() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(120.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "图片加载失败",
+            fontSize = GlhubText.meta,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/**
+ * 全屏看图：双指缩放、双击放大/还原、放大后可拖动；右上角关闭（返回键同样关闭）。
+ *
+ * 用 Dialog + usePlatformDefaultWidth=false 铺满全屏，背景压到近黑，避免状态栏/导航栏的浅色干扰。
+ */
+@Composable
+fun ImageViewerDialog(url: String, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+        val next = (scale * zoomChange).coerceIn(1f, 5f)
+        scale = next
+        // 回到 1 倍时把位移清零，否则图片会被拖到屏幕外回不来
+        offset = if (next <= 1f) Offset.Zero else offset + panChange
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.96f))
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(ctx).data(url).crossfade(true).build(),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
+                    .transformable(transformState)
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2.5f
+                                }
+                            }
+                        )
+                    },
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(8.dp)
+            ) {
+                Icon(Icons.Filled.Close, contentDescription = "关闭", tint = Color.White)
+            }
+            Text(
+                "双指缩放 · 双击放大",
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 28.dp),
+                fontSize = GlhubText.meta,
+                color = Color.White.copy(alpha = 0.7f)
+            )
         }
     }
 }

@@ -1,9 +1,23 @@
 package com.geekrainy.glhub.data
 
-/** 帖子正文片段：文本 / 图片 / 引用块 */
+import androidx.compose.runtime.Immutable
+
+/**
+ * 帖子正文片段：文本 / 图片 / 引用块。
+ *
+ * 全部模型都标了 [Immutable]：列表是按 key 复用的，只有 Compose 认为参数「稳定」时才会跳过
+ * 未变化的 item；不标的话每次 `threads` 列表换一个新实例（翻页、筛选、刷新）都会把屏幕内
+ * 所有卡片整体重组一遍。
+ */
+@Immutable
 sealed interface Seg {
+    @Immutable
     data class Text(val text: String) : Seg
+
+    @Immutable
     data class Image(val url: String) : Seg
+
+    @Immutable
     data class Quote(val text: String) : Seg
 }
 
@@ -20,15 +34,18 @@ enum class SortMode(val label: String) {
 }
 
 /** 板块内的主题分类（typeid），用于快捷筛选 */
+@Immutable
 data class ThreadType(val typeId: Int, val name: String, val count: String? = null)
 
 /** 板块浏览设定：排序 + 分类 + 是否展示置顶帖 */
+@Immutable
 data class ForumFilter(
     val sort: SortMode = SortMode.NEW,
     val typeId: Int? = null,
     val showSticky: Boolean = true,
 )
 
+@Immutable
 data class Forum(
     val fid: Int,
     val name: String,
@@ -38,8 +55,10 @@ data class Forum(
     val lastPost: String? = null,
 )
 
+@Immutable
 data class ForumGroup(val name: String, val forums: List<Forum>)
 
+@Immutable
 data class ThreadItem(
     val tid: Long,
     val title: String,
@@ -54,6 +73,7 @@ data class ThreadItem(
     val sticky: Boolean get() = badges.any { it.contains("置顶") }
 }
 
+@Immutable
 data class PostItem(
     val pid: Long,
     val floor: String? = null,
@@ -65,8 +85,10 @@ data class PostItem(
     val isOp: Boolean = false,
 )
 
+@Immutable
 data class Crumb(val name: String, val url: String?)
 
+@Immutable
 data class ForumPage(
     val fid: Int,
     val name: String,
@@ -79,6 +101,7 @@ data class ForumPage(
     val notice: String? = null,
 )
 
+@Immutable
 data class ThreadDetail(
     val tid: Long,
     val title: String,

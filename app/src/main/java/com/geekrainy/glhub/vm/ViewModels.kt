@@ -92,6 +92,8 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
     var error by mutableStateOf<String?>(null); private set
     /** 至少完成过一次请求（成功或失败都算），用来区分「还没开始」和「确实没有内容」 */
     var loaded by mutableStateOf(false); private set
+    /** 正在为了「隐藏置顶帖后当前页全空」而续拉后面的页 */
+    var filling by mutableStateOf(false); private set
 
     /** 服务端返回的原始列表（含置顶帖），实际展示时会按设定过滤 */
     private var rawThreads: List<ThreadItem> = emptyList()
@@ -101,15 +103,27 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
     val hiddenStickyCount: Int get() = rawThreads.count { it.sticky }
 
     /**
+     * 展示列表是空的，但服务端其实返回了帖子——全是被设定隐藏掉的置顶帖。
+     * 用来把「这一页全是置顶帖」和「这个板块没有帖子」区分开。
+     */
+    val allHiddenSticky: Boolean get() = !filter.showSticky && threads.isEmpty() && rawThreads.isNotEmpty()
+
+    /**
      * 进入页面时调用。**没有数据就重新拉一遍**，不用一次性 started 标记——
      * 万一上一次请求被取消或返回空，复用同一个 ViewModel 时会一直停在空白状态。
+     *
+     * 判断依据是原始列表而不是过滤后的列表：隐藏置顶帖时过滤后可能为空，但那不代表没数据。
      */
     fun ensureLoaded() {
-        if (threads.isEmpty() && !loading) load(1)
+        if (rawThreads.isEmpty() && !loading) load(1)
     }
 
     private var loadJob: Job? = null
+    private var fillJob: Job? = null
     private var loadSeq = 0
+
+    /** 隐藏置顶帖后最多再往后拉几页（防止整版都是置顶帖时无限翻页） */
+    private val maxAutoPages = 3
 
     /**
      * 加载某页。新的请求会取消上一次，而不是被 `if (loading) return` 丢掉——
@@ -118,6 +132,8 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
     fun load(target: Int, refresh: Boolean = false) {
         val seq = ++loadSeq
         loadJob?.cancel()
+        fillJob?.cancel()
+        filling = false
         loading = true
         if (refresh) refreshing = true
         error = null
@@ -139,6 +155,15 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
                 page = p.page
                 totalPages = p.totalPages
                 if (p.threads.isEmpty() && p.notice != null) error = p.notice
+                // 隐藏置顶帖时这一页可能全是置顶帖：接着往后拉，别让列表空着
+                filling = true
+                try {
+                    appendUntilVisible()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // 续拉失败不影响已经拿到的这一页
+                }
             } catch (e: CancellationException) {
                 throw e // 被更新的请求取代，不算失败
             } catch (e: Throwable) {
@@ -147,8 +172,47 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
                 if (seq == loadSeq) {
                     loading = false
                     refreshing = false
+                    filling = false
                     loaded = true
                 }
+            }
+        }
+    }
+
+    /**
+     * 隐藏置顶帖时，已加载的页里可能一条可展示的都没有（置顶帖占满整页）。
+     * 这里继续往后追加，直到出现可展示的帖子、没有下一页，或达到 [maxAutoPages] 上限。
+     */
+    private suspend fun appendUntilVisible() {
+        var guard = 0
+        while (!filter.showSticky &&
+            threads.isEmpty() &&
+            rawThreads.isNotEmpty() &&
+            page < totalPages &&
+            guard++ < maxAutoPages
+        ) {
+            val next = repo.api.forumPage(fid, page + 1, filter.typeId, filter.sort)
+            rawThreads = rawThreads + next.threads.filterNot { t -> rawThreads.any { it.tid == t.tid } }
+            page = next.page
+            totalPages = next.totalPages
+            applyStickyFilter()
+        }
+    }
+
+    /** 在非加载场景（切换置顶帖开关、滚动加载）里触发续拉 */
+    private fun startFill() {
+        if (loading || fillJob?.isActive == true) return
+        if (!allHiddenSticky || page >= totalPages) return
+        fillJob = viewModelScope.launch {
+            filling = true
+            try {
+                appendUntilVisible()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // 续拉失败就停在当前状态，由空状态提示引导用户
+            } finally {
+                filling = false
             }
         }
     }
@@ -164,6 +228,7 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
                     applyStickyFilter()
                     page = p.page
                     totalPages = p.totalPages
+                    startFill()
                 }
                 .onFailure { error = it.friendly() }
             loadingMore = false
@@ -187,6 +252,8 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
         filter = filter.copy(showSticky = !filter.showSticky)
         repo.store.saveFilter(fid, filter)
         applyStickyFilter()
+        // 隐藏后如果已加载的页里全是置顶帖，自动往后拉，而不是给一个空列表
+        if (!filter.showSticky) startFill()
     }
 
     fun resetFilter() {

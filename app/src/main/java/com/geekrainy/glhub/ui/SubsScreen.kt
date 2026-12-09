@@ -111,7 +111,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                             modifier = Modifier.padding(horizontal = 2.dp)
                         )
                     }
-                    items(subs.forums, key = { it.fid }) { forum ->
+                    items(subs.forums, key = { it.fid }, contentType = { "forum" }) { forum ->
                         val isPinned = pinnedIds.contains(forum.fid)
                         GlhubCard(
                             onClick = { onOpenForum(forum.fid) },
@@ -165,7 +165,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                         EmptyBox("还没有收藏帖子", "在帖子右上角点击书签图标即可收藏")
                     }
                 } else {
-                    items(subs.threads, key = { it.tid }) { thread ->
+                    items(subs.threads, key = { it.tid }, contentType = { "thread" }) { thread ->
                         GlhubCard(
                             onClick = { onOpenThread(thread.tid) },
                             contentPadding = PaddingValues(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp)

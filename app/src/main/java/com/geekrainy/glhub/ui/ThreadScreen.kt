@@ -109,6 +109,8 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
     // 回帖渲染顺序：倒序时整页反着排，最新回复在最上面
     val shownPosts = detail?.let { if (desc) it.posts.asReversed() else it.posts }.orEmpty()
     var jumpOpen by remember { mutableStateOf(false) }
+    /** 正在全屏查看的图片地址；null 表示没打开看图 */
+    var viewerUrl by remember { mutableStateOf<String?>(null) }
 
     // 切到倒序时，若这篇帖子有多页且不在末页，直接跳到末页——倒序的意义就是先看最新
     val onToggleDesc: (Boolean) -> Unit = { next ->
@@ -225,8 +227,12 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                         }
                     }
 
-                    itemsIndexed(shownPosts, key = { _, p -> p.pid }) { _, post ->
-                        PostCard(post)
+                    itemsIndexed(
+                        items = shownPosts,
+                        key = { _, p -> p.pid },
+                        contentType = { _, _ -> "post" },
+                    ) { _, post ->
+                        PostCard(post, onImageClick = { viewerUrl = it })
                     }
 
                     item {
@@ -311,6 +317,10 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
             },
         )
     }
+
+    viewerUrl?.let { url ->
+        ImageViewerDialog(url = url, onDismiss = { viewerUrl = null })
+    }
 }
 
 /** 页码胶囊：点开就是跳页弹窗 */
@@ -374,7 +384,7 @@ private fun OrderChip(desc: Boolean, onToggle: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun PostCard(post: PostItem) {
+private fun PostCard(post: PostItem, onImageClick: (String) -> Unit = {}) {
     GlhubCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(post.avatar, post.author, 36)
@@ -406,7 +416,7 @@ private fun PostCard(post: PostItem) {
         if (post.segments.isEmpty()) {
             Text("（内容为空或需要登录查看）", fontSize = GlhubText.meta, color = metaColor())
         } else {
-            PostBody(post.segments)
+            PostBody(post.segments, onImageClick = onImageClick)
         }
     }
 }
