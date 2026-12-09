@@ -4,15 +4,20 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -23,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -30,29 +36,70 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.geekrainy.glhub.data.Seg
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.geekrainy.glhub.data.Seg
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /**
- * 全站统一的顶部栏。相比 Material 默认的 TopAppBar：
+ * 全站统一的字号层级。原先各处散着 10.5 / 11 / 11.5 / 12 / 12.5 / 13 / 14.5 / 15 / 17 / 18 / 19sp，
+ * 同一层级在不同页面差半号，扫起来很乱；这里收敛成五档，页面只引用这里的值。
+ */
+object GlhubText {
+    /** 顶栏标题 */
+    val bar = 17.sp
+    /** 顶栏副标题、卡片分组标题 */
+    val sub = 12.sp
+    /** 列表标题、帖子标题 */
+    val title = 15.sp
+    /** 正文 */
+    val body = 15.sp
+    /** 正文行高：1.65 倍左右，长文读起来不挤 */
+    val bodyLine = 25.sp
+    /** 次要信息：预览、作者名 */
+    val secondary = 13.sp
+    /** 元信息：楼层、时间、浏览数 */
+    val meta = 12.sp
+    /** 标签、胶囊 */
+    val tag = 11.sp
+}
+
+/** 全站统一的间距：页面左右 16dp，卡片之间 10dp，卡片内 14dp */
+object GlhubSpace {
+    val page = 16.dp
+    val gap = 10.dp
+    val card = 14.dp
+    val cardRadius = 16.dp
+}
+
+/**
+ * 全站统一的顶部栏。
  *
- * 1. 顶部内边距取 safeDrawing（状态栏 + 摄像头挖孔），内容永远落在挖孔下方，不会被挡；
- * 2. 内容区高度收到 54dp 起步，标题 17sp、副标题 10.5sp 行距 1dp，避免「顶栏一大块空白」；
- * 3. 背景是「背景色 → 表面色」的极浅竖向渐变，下面再接一条 8dp 的渐隐阴影，
- *    和滚动内容之间有层次而不是一条生硬的水平线。
+ * 顶栏是**浮在内容之上的半透明模糊层**，而不是一块不透明的色带：
+ * 1. 背景从屏幕最顶端（状态栏）开始铺，和状态栏连成一片，不存在「状态栏一条、顶栏一条」的割裂；
+ * 2. 列表内容从顶栏下方滚过并被高斯模糊（Android 12+ 用 RenderEffect，低版本自动降级为半透明遮罩）；
+ * 3. 标题与按钮仍在 safeDrawing 之下，不会被前置摄像头/挖孔挡住；
+ * 4. 底边只有一条很淡的分隔线，滚动时内容从下面浮现出来。
+ *
+ * 注意：不要给 hazeEffect 传 mask（Brush）或 fallbackTint——带这两个参数它会退回不带模糊的降级实现。
  */
 @Composable
 fun GlhubTopBar(
@@ -60,46 +107,46 @@ fun GlhubTopBar(
     subtitle: String? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    hazeState: HazeState,
 ) {
     val bg = MaterialTheme.colorScheme.background
-    val surface = MaterialTheme.colorScheme.surface
-    val onBg = MaterialTheme.colorScheme.onBackground
-    // 深色主题下用白雾做「浮起」感，浅色主题下用淡黑影
-    val dark = bg.luminance() < 0.4f
-    val shade = if (dark) Color.White else Color.Black
-
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .hazeEffect(hazeState) {
+                blurEnabled = true
+                style = HazeStyle(
+                    backgroundColor = bg.copy(alpha = 0.50f),
+                    tints = listOf(HazeTint(bg.copy(alpha = 0.26f))),
+                    blurRadius = 22.dp,
+                    noiseFactor = 0.02f,
+                )
+            }
+            // 再垫一层很淡的底色：没有 RenderEffect 的设备上全靠它保证文字可读
+            .background(bg.copy(alpha = 0.18f))
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // 顶部带一点品牌色薄雾，状态栏那块空白就不会显得是「没画完」，
-                // 同时不影响摄像头区域的通畅（内容仍在 safeDrawing 之下）
-                .background(
-                    Brush.verticalGradient(
-                        0f to MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.10f else 0.07f),
-                        0.6f to bg,
-                        1f to surface
-                    )
-                )
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                 )
-                .heightIn(min = 48.dp)
-                .padding(start = 6.dp, end = 6.dp, top = 1.dp, bottom = 3.dp),
+                .height(TopBarHeight)
+                .padding(start = 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             navigationIcon?.invoke()
             Column(
                 Modifier
                     .weight(1f)
-                    .padding(start = if (navigationIcon == null) 10.dp else 2.dp, end = 4.dp)
+                    .padding(start = if (navigationIcon == null) 12.dp else 2.dp, end = 4.dp)
             ) {
                 Text(
                     title,
-                    fontSize = 17.sp,
-                    lineHeight = 21.sp,
+                    fontSize = GlhubText.bar,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = onBg,
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -107,8 +154,8 @@ fun GlhubTopBar(
                     Text(
                         subtitle,
                         modifier = Modifier.padding(top = 1.dp),
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp,
+                        fontSize = GlhubText.sub,
+                        lineHeight = 15.sp,
                         color = metaColor(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -120,18 +167,103 @@ fun GlhubTopBar(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(9.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(shade.copy(alpha = if (dark) 0.16f else 0.05f), Color.Transparent)
-                    )
-                )
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         )
     }
 }
 
+/** 顶栏内容区高度（不含状态栏） */
+private val TopBarHeight = 52.dp
+
+/**
+ * 页面骨架：模糊顶栏 + 内容。内容整体作为模糊源，顶栏浮在上面。
+ *
+ * 内容区通过 [LocalTopBarSpace] 拿到顶栏占掉的高度，列表把它加进 contentPadding 的 top，
+ * 首项就不会被顶栏挡住，而滚动时又能钻到顶栏下面去。
+ */
 @Composable
-fun Tag(text: String, color: Color, filled: Boolean = false) {    val bg = if (filled) color else color.copy(alpha = 0.12f)
+fun GlhubScaffold(
+    title: String,
+    subtitle: String? = null,
+    navigationIcon: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    floatingActionButton: (@Composable () -> Unit)? = null,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val hazeState = rememberHazeState()
+    val density = LocalDensity.current
+    val topSpace = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() } + TopBarHeight
+    val navBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+
+    Box(Modifier.fillMaxSize().background(containerColor)) {
+        Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+            CompositionLocalProvider(LocalTopBarSpace provides topSpace) {
+                content()
+            }
+        }
+        GlhubTopBar(
+            title = title,
+            subtitle = subtitle,
+            navigationIcon = navigationIcon,
+            actions = actions,
+            hazeState = hazeState,
+        )
+        if (floatingActionButton != null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 16.dp + navBottom)
+            ) { floatingActionButton() }
+        }
+    }
+}
+
+/**
+ * 全站统一的卡片：16dp 圆角 + 1dp 柔和阴影，不描边。
+ * 之前各页面的卡片有 14/16 两种圆角、有的带描边有的不带，这里收敛成一种。
+ */
+@Composable
+fun GlhubCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(GlhubSpace.card),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(GlhubSpace.cardRadius),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        Column(Modifier.padding(contentPadding), content = content)
+    }
+}
+
+/** 卡片里的分组小标题 */
+@Composable
+fun SectionTitle(text: String, trailing: (@Composable () -> Unit)? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text,
+            fontSize = GlhubText.sub,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.weight(1f))
+        trailing?.invoke()
+    }
+}
+
+@Composable
+fun Tag(text: String, color: Color, filled: Boolean = false) {
+    val bg = if (filled) color else color.copy(alpha = 0.12f)
     val fg = if (filled) Color.White else color
     Box(
         modifier = Modifier
@@ -139,7 +271,7 @@ fun Tag(text: String, color: Color, filled: Boolean = false) {    val bg = if (f
             .background(bg)
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
-        Text(text, color = fg, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(text, color = fg, fontSize = GlhubText.tag, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -148,12 +280,12 @@ fun LoadingBox(text: String = "正在加载…") {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 48.dp),
+            .padding(horizontal = 32.dp, vertical = 88.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.height(12.dp))
-        Text(text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(text, fontSize = GlhubText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -162,47 +294,75 @@ fun ErrorBox(message: String, onRetry: (() -> Unit)? = null) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 56.dp),
+            .padding(horizontal = 32.dp, vertical = 72.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             Icons.Outlined.CloudOff,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.outline,
-            modifier = Modifier.size(40.dp)
+            modifier = Modifier.size(44.dp)
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         Text(
             message,
-            fontSize = 13.sp,
+            fontSize = GlhubText.secondary,
+            lineHeight = 20.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
         if (onRetry != null) {
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onRetry, shape = RoundedCornerShape(10.dp)) { Text("重试") }
+            Spacer(Modifier.height(18.dp))
+            Button(onClick = onRetry, shape = RoundedCornerShape(12.dp)) { Text("重试") }
         }
     }
 }
 
 @Composable
-fun EmptyBox(text: String, hint: String? = null) {
+fun EmptyBox(
+    text: String,
+    hint: String? = null,
+    action: (@Composable () -> Unit)? = null,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 64.dp),
+            .padding(horizontal = 32.dp, vertical = 72.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(
+            Icons.Outlined.Inbox,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(44.dp)
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
         if (hint != null) {
             Spacer(Modifier.height(6.dp))
-            Text(hint, fontSize = 12.sp, color = metaColor(), textAlign = TextAlign.Center)
+            Text(
+                hint,
+                fontSize = GlhubText.meta,
+                lineHeight = 18.sp,
+                color = metaColor(),
+                textAlign = TextAlign.Center
+            )
+        }
+        if (action != null) {
+            Spacer(Modifier.height(18.dp))
+            action()
         }
     }
 }
 
 @Composable
-fun Avatar(url: String?, name: String, size: Int = 34) {
+fun Avatar(url: String?, name: String, size: Int = 36) {
     val bg = MaterialTheme.colorScheme.primaryContainer
     Box(
         modifier = Modifier
@@ -229,36 +389,39 @@ fun Avatar(url: String?, name: String, size: Int = 34) {
     }
 }
 
-/** 帖子正文渲染：文本段落 + 图片 + 引用块 */
+/**
+ * 帖子正文渲染：文本段落 + 图片 + 引用块。
+ * 阅读舒适度优先：正文 15sp / 25sp 行高，段间 10dp，引用块缩进并降低对比，图片圆角 12dp。
+ */
 @Composable
 fun PostBody(segments: List<Seg>, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         segments.forEach { seg ->
             when (seg) {
                 is Seg.Text -> Text(
                     text = seg.text,
-                    fontSize = 15.sp,
-                    lineHeight = 24.sp,
+                    fontSize = GlhubText.body,
+                    lineHeight = GlhubText.bodyLine,
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
                 is Seg.Quote -> Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(Modifier.padding(vertical = 8.dp)) {
+                    Row(Modifier.padding(vertical = 10.dp)) {
                         Box(
                             Modifier
                                 .width(3.dp)
-                                .heightIn(min = 34.dp)
+                                .heightIn(min = 36.dp)
                                 .background(MaterialTheme.colorScheme.outline)
                         )
                         Text(
                             seg.text,
-                            modifier = Modifier.padding(horizontal = 10.dp),
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            fontSize = GlhubText.secondary,
+                            lineHeight = 21.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 12,
                             overflow = TextOverflow.Ellipsis
@@ -275,41 +438,10 @@ fun PostBody(segments: List<Seg>, modifier: Modifier = Modifier) {
                     contentScale = ContentScale.FillWidth,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .heightIn(min = 60.dp)
                 )
             }
         }
-    }
-}
-
-@Composable
-fun Divider1() {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant)
-    )
-}
-
-@Composable
-fun StatText(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontSize = 11.sp, color = metaColor(), modifier = modifier)
-}
-
-@Composable
-fun ClickableChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.clickable(onClick = onClick)
-    ) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            fontSize = 12.sp,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,25 +60,20 @@ fun LoginScreen(onBack: () -> Unit, onSuccess: () -> Unit) {
     var showPassword by remember { mutableStateOf(false) }
     var showQuestion by remember { mutableStateOf(false) }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            GlhubTopBar(
-                title = "登录高楼迷",
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
+    GlhubScaffold(
+        title = "登录高楼迷",
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            }
         }
-    ) { pad ->
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(pad)
                 .verticalScroll(rememberScrollState())
                 .imePadding()
+                .padding(top = LocalTopBarSpace.current)
                 .padding(horizontal = 24.dp)
         ) {
             Spacer(Modifier.height(24.dp))

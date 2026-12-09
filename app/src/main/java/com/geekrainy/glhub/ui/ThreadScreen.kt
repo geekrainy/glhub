@@ -1,6 +1,5 @@
 package com.geekrainy.glhub.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +35,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -44,9 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -66,6 +62,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -127,34 +124,28 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
         }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            GlhubTopBar(
-                title = "帖子",
-                subtitle = detail?.crumbs?.takeIf { it.isNotEmpty() }?.joinToString(" › ") { it.name },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { vm.toggleSubscribe() }) {
-                        Icon(
-                            if (vm.subscribed) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = "收藏帖子",
-                            tint = if (vm.subscribed) MaterialTheme.colorScheme.secondary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    IconButton(onClick = { vm.load(detail?.page ?: 1, true) }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
-                    }
-                }
-            )
+    GlhubScaffold(
+        title = "帖子",
+        subtitle = detail?.crumbs?.takeIf { it.isNotEmpty() }?.joinToString(" › ") { it.name },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            }
         },
-        bottomBar = {},
+        actions = {
+            IconButton(onClick = { vm.toggleSubscribe() }) {
+                Icon(
+                    if (vm.subscribed) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = "收藏帖子",
+                    tint = if (vm.subscribed) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            IconButton(onClick = { vm.load(detail?.page ?: 1, true) }) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
+            }
+        },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { replyOpen = true },
@@ -169,50 +160,53 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                 )
             }
         },
-        floatingActionButtonPosition = FabPosition.End,
-    ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
+    ) {
+        val top = LocalTopBarSpace.current
+        Box(Modifier.fillMaxSize()) {
             when {
-                detail == null && vm.loading -> LoadingBox("正在读取帖子…")
-                detail == null && vm.error != null -> ErrorBox(vm.error!!) { vm.load(1) }
-                detail == null -> EmptyBox("没有内容")
+                detail == null && (vm.loading || !vm.loaded) ->
+                    Column(Modifier.fillMaxSize().padding(top = top)) { LoadingBox("正在读取帖子…") }
+
+                detail == null && vm.error != null ->
+                    Column(Modifier.fillMaxSize().padding(top = top)) { ErrorBox(vm.error!!) { vm.load(1) } }
+
+                detail == null ->
+                    Column(Modifier.fillMaxSize().padding(top = top)) { EmptyBox("没有内容", "可以刷新试试") }
+
                 else -> LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                    contentPadding = PaddingValues(
+                        start = GlhubSpace.page,
+                        end = GlhubSpace.page,
+                        top = top,
+                        bottom = 96.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(GlhubSpace.gap)
                 ) {
                     item {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            shadowElevation = 1.dp,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
-                        ) {
-                            Column(Modifier.padding(14.dp)) {
-                                Text(
-                                    detail.title,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = 25.sp
+                        GlhubCard {
+                            Text(
+                                detail.title,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 26.sp
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Tag("${detail.replies ?: "0"} 回复", MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(6.dp))
+                                Tag("${detail.views ?: "0"} 浏览", MaterialTheme.colorScheme.tertiary)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // 页码即跳页入口：点开可以输页码，也能一步到首页/末页
+                                PageChip(
+                                    current = detail.page,
+                                    total = detail.totalPages,
+                                    onClick = if (detail.totalPages > 1) ({ jumpOpen = true }) else null
                                 )
-                                Spacer(Modifier.height(9.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Tag("${detail.replies ?: "0"} 回复", MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.width(6.dp))
-                                    Tag("${detail.views ?: "0"} 浏览", MaterialTheme.colorScheme.tertiary)
-                                }
-                                Spacer(Modifier.height(11.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    // 页码即跳页入口：点开可以输页码，也能一步到首页/末页
-                                    PageChip(
-                                        current = detail.page,
-                                        total = detail.totalPages,
-                                        onClick = if (detail.totalPages > 1) ({ jumpOpen = true }) else null
-                                    )
-                                    Spacer(Modifier.weight(1f))
-                                    OrderChip(desc = desc, onToggle = onToggleDesc)
-                                }
+                                Spacer(Modifier.weight(1f))
+                                OrderChip(desc = desc, onToggle = onToggleDesc)
                             }
                         }
                     }
@@ -223,20 +217,20 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                                 detail.notice!!,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                                fontSize = 12.5.sp,
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                fontSize = GlhubText.secondary,
+                                lineHeight = 20.sp,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
                     }
 
-                    itemsIndexed(shownPosts, key = { _, p -> p.pid }) { index, post ->
+                    itemsIndexed(shownPosts, key = { _, p -> p.pid }) { _, post ->
                         PostCard(post)
-                        if (index != shownPosts.lastIndex) HLine(startIndent = 16.dp)
                     }
 
                     item {
-                        Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                             Pager(
                                 current = detail.page,
                                 total = detail.totalPages,
@@ -381,35 +375,36 @@ private fun OrderChip(desc: Boolean, onToggle: (Boolean) -> Unit) {
 
 @Composable
 private fun PostCard(post: PostItem) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+    GlhubCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(post.avatar, post.author, 32)
-            Spacer(Modifier.width(9.dp))
+            Avatar(post.avatar, post.author, 36)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         post.author,
-                        fontSize = 13.sp,
+                        fontSize = GlhubText.secondary,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (post.isOp) {
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         Tag("楼主", MaterialTheme.colorScheme.primary)
                     }
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    listOfNotNull(post.floor, post.date).joinToString("  "),
-                    fontSize = 10.5.sp,
+                    listOfNotNull(post.floor, post.date).joinToString("  ·  "),
+                    fontSize = GlhubText.tag,
                     color = metaColor()
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         if (post.segments.isEmpty()) {
-            Text("（内容为空或需要登录查看）", fontSize = 12.sp, color = metaColor())
+            Text("（内容为空或需要登录查看）", fontSize = GlhubText.meta, color = metaColor())
         } else {
             PostBody(post.segments)
         }

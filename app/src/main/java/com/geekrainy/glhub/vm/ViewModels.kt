@@ -45,26 +45,34 @@ class ForumIndexVm(private val repo: Repo) : ViewModel() {
     var refreshing by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var groups by mutableStateOf<List<ForumGroup>>(emptyList()); private set
-    private var started = false
+    private var loadJob: Job? = null
+    private var loadSeq = 0
 
+    /** 进入页面时调用：没有数据就拉一遍 */
     fun ensureLoaded() {
-        if (!started) {
-            started = true
-            load()
-        }
+        if (groups.isEmpty() && !loading) load()
     }
 
+    /** 新请求会取消旧请求，而不是被 `if (loading) return` 丢掉 */
     fun load(refresh: Boolean = false) {
-        if (loading) return
+        val seq = ++loadSeq
+        loadJob?.cancel()
         loading = true
         if (refresh) refreshing = true
         error = null
-        viewModelScope.launch {
-            runCatching { repo.api.forumIndex() }
-                .onSuccess { groups = it }
-                .onFailure { if (groups.isEmpty()) error = it.friendly() }
-            loading = false
-            refreshing = false
+        loadJob = viewModelScope.launch {
+            try {
+                groups = repo.api.forumIndex()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (seq == loadSeq && groups.isEmpty()) error = e.friendly()
+            } finally {
+                if (seq == loadSeq) {
+                    loading = false
+                    refreshing = false
+                }
+            }
         }
     }
 }
@@ -82,7 +90,8 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
     var refreshing by mutableStateOf(false); private set
     var loadingMore by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
-    private var started = false
+    /** 至少完成过一次请求（成功或失败都算），用来区分「还没开始」和「确实没有内容」 */
+    var loaded by mutableStateOf(false); private set
 
     /** 服务端返回的原始列表（含置顶帖），实际展示时会按设定过滤 */
     private var rawThreads: List<ThreadItem> = emptyList()
@@ -91,11 +100,12 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
     val filtered: Boolean get() = filter != ForumFilter()
     val hiddenStickyCount: Int get() = rawThreads.count { it.sticky }
 
+    /**
+     * 进入页面时调用。**没有数据就重新拉一遍**，不用一次性 started 标记——
+     * 万一上一次请求被取消或返回空，复用同一个 ViewModel 时会一直停在空白状态。
+     */
     fun ensureLoaded() {
-        if (!started) {
-            started = true
-            load(1)
-        }
+        if (threads.isEmpty() && !loading) load(1)
     }
 
     private var loadJob: Job? = null
@@ -137,6 +147,7 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
                 if (seq == loadSeq) {
                     loading = false
                     refreshing = false
+                    loaded = true
                 }
             }
         }
@@ -213,17 +224,16 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     var replyText by mutableStateOf("")
     /** 上一次加载时是游客态（用来判断是否需要因为登录而刷新） */
     var guestLoaded by mutableStateOf(false); private set
-    private var started = false
+    /** 至少完成过一次请求，用来区分「还没开始」和「确实没有内容」 */
+    var loaded by mutableStateOf(false); private set
     private var loadJob: Job? = null
     private var loadSeq = 0
     /** 倒序模式下是否已经自动翻到过末页（只在首次进入时做一次） */
     private var autoLastDone = false
 
+    /** 进入页面时调用：没有内容就拉第一页（复用的 ViewModel 也不会停在空白） */
     fun ensureLoaded() {
-        if (!started) {
-            started = true
-            load(1)
-        }
+        if (detail == null && !loading) load(1)
     }
 
     fun load(target: Int, refresh: Boolean = false) {
@@ -253,6 +263,7 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
                 if (seq == loadSeq) {
                     loading = false
                     refreshing = false
+                    loaded = true
                 }
             }
         }

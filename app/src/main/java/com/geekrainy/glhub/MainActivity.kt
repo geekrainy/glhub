@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -178,7 +177,7 @@ private fun AppRoot() {
                         val selected = isSelected(tab)
                         NavigationBarItem(
                             selected = selected,
-                            onClick = { nav.goTab(tab.route, restore = tab.fid == null) },
+                            onClick = { nav.goTab(tab.route) },
                             icon = {
                                 val glyph = tab.glyph
                                 val icon = if (selected) tab.activeIcon else tab.icon
@@ -222,13 +221,10 @@ private fun AppRoot() {
             }
         }
     ) { inner ->
-        // 有底栏时内容不再让出底部空间，而是滚到底栏下面；底栏高度通过
-        // LocalBottomBarSpace 传给列表做留白，这样才有沉浸效果。
-        val navModifier = if (showBar) {
-            Modifier.padding(top = inner.calculateTopPadding())
-        } else {
-            Modifier.padding(inner)
-        }
+        // 顶部一律不让出空间：各页的顶栏是浮在内容之上的半透明模糊层，内容从状态栏下方开始滚，
+        // 顶栏高度由各页通过 LocalTopBarSpace 传给列表做留白。
+        // 底部：有底栏时内容滚到底栏下面（底栏高度走 LocalBottomBarSpace），没有底栏的页面只让出系统手势条。
+        val navModifier = if (showBar) Modifier else Modifier.padding(bottom = inner.calculateBottomPadding())
 
         CompositionLocalProvider(
             LocalBottomBarSpace provides if (showBar) inner.calculateBottomPadding() else 0.dp
@@ -251,7 +247,7 @@ private fun AppRoot() {
                 ProfileScreen(
                     onLogin = { nav.navigate("login") },
                     onOpenThread = { tid -> nav.navigate("thread/$tid") },
-                    onOpenPinnedForum = { fid -> nav.goTab("pin/$fid", restore = false) },
+                    onOpenPinnedForum = { fid -> nav.goTab("pin/$fid") },
                     onCheckUpdate = { repo.checkUpdate(force = true) },
                 )
             }
@@ -438,13 +434,24 @@ private fun formatSize(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-private fun NavHostController.goTab(route: String, restore: Boolean = true) {
+/**
+ * 切换底栏标签。
+ *
+ * 这里**故意不保存也不恢复页面状态**（`saveState` / `restoreState` 都关掉）。
+ * 原因：NavController 把 `popUpTo(saveState = true)` 弹出的条目按「popUpTo 的目标 id」存起来，
+ * 而 `restoreState` 是按「要跳转到的目标 id」去取——我们的 popUpTo 目标就是起始页「论坛」，
+ * 于是点「论坛」时它会把上一次弹出的那条栈整段恢复回来：
+ * 表现为点「论坛」没反应（停在固定板块），或者恢复出一个 ViewModel 已被清空的条目，切过去一片空白；
+ * 固定板块还会因此带上旧的 fid 参数（点 A 显示 B）。
+ *
+ * 现在每次切换都是：弹回起始页 + 跳到目标路由。
+ * - 起始页「论坛」的条目从来没有被弹出过，ViewModel 和滚动位置都还在，切回去是秒回、不重新请求；
+ * - 固定板块 / 收藏 / 我的 每次都是全新条目，参数一定正确，固定板块按设计每次重新加载。
+ */
+private fun NavHostController.goTab(route: String) {
     navigate(route) {
-        popUpTo(graph.startDestinationId) { saveState = true }
+        popUpTo(graph.startDestinationId)
         launchSingleTop = true
-        // 固定板块共用 pin/{fid} 一个路由：若开 restoreState，NavController 会把上次
-        // 保存的条目（带着旧 fid 参数）恢复出来，表现为「点 A 标签显示 B 的内容」。
-        // 所以这类标签每次都新建条目，参数才生效，顺带保证每次进入都重新加载。
-        restoreState = restore
+        restoreState = false
     }
 }

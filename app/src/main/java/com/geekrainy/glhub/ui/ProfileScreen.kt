@@ -1,6 +1,5 @@
 package com.geekrainy.glhub.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,8 +33,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -97,19 +94,19 @@ fun ProfileScreen(
         history = repo.history()
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            GlhubTopBar(
-                title = "我的",
-                subtitle = "glhub · 高楼迷非官方客户端"
-            )
-        }
-    ) { pad ->
+    GlhubScaffold(
+        title = "我的",
+        subtitle = "glhub · 高楼迷非官方客户端"
+    ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarSpace.current),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = GlhubSpace.page,
+                end = GlhubSpace.page,
+                top = LocalTopBarSpace.current,
+                bottom = 20.dp + LocalBottomBarSpace.current
+            ),
+            verticalArrangement = Arrangement.spacedBy(GlhubSpace.gap)
         ) {
             item {
                 AccountCard(
@@ -127,21 +124,14 @@ fun ProfileScreen(
 
             if (login != null && vm.stats.isNotEmpty()) {
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text("账号信息", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(8.dp))
-                            vm.stats.take(8).forEach { (k, v) ->
-                                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                                    Text(k, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.weight(1f))
-                                    Text(v, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                                }
+                    GlhubCard {
+                        SectionTitle("账号信息")
+                        Spacer(Modifier.height(8.dp))
+                        vm.stats.take(8).forEach { (k, v) ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Text(k, fontSize = GlhubText.meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.weight(1f))
+                                Text(v, fontSize = GlhubText.meta, color = MaterialTheme.colorScheme.onSurface)
                             }
                         }
                     }
@@ -149,60 +139,50 @@ fun ProfileScreen(
             }
 
             item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("深色模式", fontSize = 14.sp)
-                                Text(
-                                    when (mode) {
-                                        ThemePrefs.Mode.SYSTEM ->
-                                            "跟随系统 · ${ThemePrefs.followsSystem(mode, systemDark)}"
-                                        ThemePrefs.Mode.LIGHT -> "始终使用浅色界面"
-                                        ThemePrefs.Mode.DARK -> "始终使用深色界面"
-                                    },
-                                    fontSize = 11.sp,
-                                    color = metaColor()
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ThemePrefs.Mode.entries.forEach { m ->
-                                FilterChip(
+                GlhubCard {
+                    SectionTitle("深色模式")
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        when (mode) {
+                            ThemePrefs.Mode.SYSTEM ->
+                                "跟随系统 · ${ThemePrefs.followsSystem(mode, systemDark)}"
+                            ThemePrefs.Mode.LIGHT -> "始终使用浅色界面"
+                            ThemePrefs.Mode.DARK -> "始终使用深色界面"
+                        },
+                        fontSize = GlhubText.meta,
+                        color = metaColor()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemePrefs.Mode.entries.forEach { m ->
+                            FilterChip(
+                                selected = mode == m,
+                                onClick = { ThemePrefs.set(m) },
+                                label = { Text(m.label, fontSize = GlhubText.meta) },
+                                leadingIcon = if (mode == m) {
+                                    {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                } else null,
+                                shape = RoundedCornerShape(20.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
                                     selected = mode == m,
-                                    onClick = { ThemePrefs.set(m) },
-                                    label = { Text(m.label, fontSize = 12.sp) },
-                                    leadingIcon = if (mode == m) {
-                                        {
-                                            Icon(
-                                                Icons.Filled.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                    } else null,
-                                    shape = RoundedCornerShape(20.dp),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = mode == m,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                        selectedBorderColor = MaterialTheme.colorScheme.primaryContainer
-                                    )
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    selectedBorderColor = MaterialTheme.colorScheme.primaryContainer
                                 )
-                            }
+                            )
                         }
                     }
                 }
@@ -210,169 +190,145 @@ fun ProfileScreen(
 
             if (pinnedForums.isNotEmpty()) {
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("底栏板块", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.weight(1f))
+                    GlhubCard {
+                        SectionTitle("底栏板块") {
+                            Text(
+                                "底栏首位 · 仅 1 个",
+                                fontSize = GlhubText.tag,
+                                color = metaColor()
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        pinnedForums.forEach { forum ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenPinnedForum(forum.fid) }
+                                    .padding(vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ForumIcon(forum, 28)
+                                Spacer(Modifier.width(10.dp))
                                 Text(
-                                    "底栏首位 · 仅 1 个",
-                                    fontSize = 10.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    forum.name,
+                                    fontSize = GlhubText.secondary,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                IconButton(
+                                    onClick = {
+                                        repo.togglePin(forum.fid)
+                                        ctx.toast("已从底栏移除")
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.PushPin,
+                                        contentDescription = "从底栏移除",
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                GlhubCard {
+                    SectionTitle("最近浏览") {
+                        if (history.isNotEmpty()) {
+                            TextButton(onClick = {
+                                repo.clearHistory()
+                                history = emptyList()
+                            }) { Text("清空", fontSize = GlhubText.tag) }
+                        }
+                    }
+                    if (history.isEmpty()) {
+                        Text(
+                            "还没有浏览记录",
+                            fontSize = GlhubText.meta,
+                            color = metaColor(),
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+                    } else {
+                        history.take(12).forEach { t ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenThread(t.tid) }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    t.title,
+                                    fontSize = GlhubText.secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    Icons.Outlined.DeleteOutline,
+                                    contentDescription = "删除",
+                                    tint = MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            pinnedForums.forEach { forum ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onOpenPinnedForum(forum.fid) }
-                                        .padding(vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    ForumIcon(forum, 26)
-                                    Spacer(Modifier.width(9.dp))
-                                    Text(
-                                        forum.name,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            repo.togglePin(forum.fid)
-                                            ctx.toast("已从底栏移除")
-                                        },
-                                        modifier = Modifier.size(30.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.PushPin,
-                                            contentDescription = "从底栏移除",
-                                            tint = MaterialTheme.colorScheme.outline,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
             }
 
             item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("最近浏览", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
-                            if (history.isNotEmpty()) {
-                                TextButton(onClick = {
-                                    repo.clearHistory()
-                                    history = emptyList()
-                                }) { Text("清空", fontSize = 11.sp) }
-                            }
-                        }
-                        if (history.isEmpty()) {
-                            Text(
-                                "还没有浏览记录",
-                                fontSize = 12.sp,
-                                color = metaColor(),
-                                modifier = Modifier.padding(vertical = 10.dp)
-                            )
-                        } else {
-                            history.take(12).forEach { t ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onOpenThread(t.tid) }
-                                        .padding(vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        t.title,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(
-                                        Icons.Outlined.DeleteOutline,
-                                        contentDescription = "删除",
-                                        tint = MaterialTheme.colorScheme.outline,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
+                GlhubCard {
+                    SectionTitle("关于")
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clickable { ctx.openUrl("https://gaoloumi.cc/") }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("访问高楼迷网站", fontSize = GlhubText.secondary, modifier = Modifier.weight(1f))
+                        Icon(
+                            Icons.Outlined.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(17.dp)
+                        )
                     }
-                }
-            }
-
-            item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text("关于", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            Modifier.fillMaxWidth().clickable { ctx.openUrl("https://gaoloumi.cc/") }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("访问高楼迷网站", fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            Icon(
-                                Icons.Outlined.OpenInNew,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
                         AboutLink("免责声明", "https://github.com/geekrainy/glhub/blob/main/DISCLAIMER.md", ctx)
                         AboutLink("开源协议（MIT）", "https://github.com/geekrainy/glhub/blob/main/LICENSE", ctx)
                         AboutLink("项目主页", "https://github.com/geekrainy/glhub", ctx)
-                        Spacer(Modifier.height(6.dp))
-                        val checking = update is UpdateState.Checking
-                        val found = update as? UpdateState.Found
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !checking) { onCheckUpdate() }
-                                .padding(vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("检查更新", fontSize = 13.sp)
-                                Text(
-                                    when (val u = update) {
-                                        UpdateState.Idle ->
-                                            if (versionName.isBlank()) "点击检查" else "当前版本 $versionName"
-                                        UpdateState.Checking -> "正在获取最新版本…"
-                                        UpdateState.Latest -> "已是最新版本"
-                                        UpdateState.NoRelease -> "仓库暂无发布版本"
-                                        UpdateState.Ignored -> "已忽略该版本"
-                                        is UpdateState.Failed -> "检查失败：${u.message}"
-                                        is UpdateState.Found -> "发现新版本 ${u.info.version}"
-                                    },
-                                    fontSize = 11.sp,
-                                    color = if (found != null) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.outline
-                                )
-                            }
+                    Spacer(Modifier.height(4.dp))
+                    val checking = update is UpdateState.Checking
+                    val found = update as? UpdateState.Found
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !checking) { onCheckUpdate() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("检查更新", fontSize = GlhubText.secondary)
+                            Text(
+                                when (val u = update) {
+                                    UpdateState.Idle ->
+                                        if (versionName.isBlank()) "点击检查" else "当前版本 $versionName"
+                                    UpdateState.Checking -> "正在获取最新版本…"
+                                    UpdateState.Latest -> "已是最新版本"
+                                    UpdateState.NoRelease -> "仓库暂无发布版本"
+                                    UpdateState.Ignored -> "已忽略该版本"
+                                    is UpdateState.Failed -> "检查失败：${u.message}"
+                                    is UpdateState.Found -> "发现新版本 ${u.info.version}"
+                                },
+                                fontSize = GlhubText.tag,
+                                color = if (found != null) MaterialTheme.colorScheme.primary
+                                else metaColor()
+                            )
+                        }
                             if (checking) {
                                 CircularProgressIndicator(
                                     strokeWidth = 2.dp,
@@ -389,35 +345,34 @@ fun ProfileScreen(
                                 )
                             }
                         }
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("自动检查更新", fontSize = 13.sp)
-                                Text(
-                                    "启动时静默检查，6 小时内最多一次",
-                                    fontSize = 11.sp,
-                                    color = metaColor()
-                                )
-                            }
-                            Switch(
-                                checked = autoUpdate,
-                                onCheckedChange = {
-                                    autoUpdate = it
-                                    repo.setAutoUpdateCheck(it)
-                                }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("自动检查更新", fontSize = GlhubText.secondary)
+                            Text(
+                                "启动时静默检查，6 小时内最多一次",
+                                fontSize = GlhubText.tag,
+                                color = metaColor()
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            (if (versionName.isBlank()) "" else "版本 $versionName · ") +
-                                "glhub · 非官方客户端\n内容版权归高楼迷论坛及原作者所有，本客户端仅做浏览与互动；使用前请阅读免责声明。",
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            color = metaColor()
+                        Switch(
+                            checked = autoUpdate,
+                            onCheckedChange = {
+                                autoUpdate = it
+                                repo.setAutoUpdateCheck(it)
+                            }
                         )
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        (if (versionName.isBlank()) "" else "版本 $versionName · ") +
+                            "glhub · 非官方客户端\n内容版权归高楼迷论坛及原作者所有，本客户端仅做浏览与互动；使用前请阅读免责声明。",
+                        fontSize = GlhubText.tag,
+                        lineHeight = 17.sp,
+                        color = metaColor()
+                    )
                 }
             }
 
@@ -458,14 +413,14 @@ private fun AccountCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     if (loggedIn) name else "未登录",
-                    fontSize = 16.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
                     if (loggedIn) "UID $uid · 已登录" else "登录后可以回帖、看图、收藏同步",
-                    fontSize = 11.5.sp,
+                    fontSize = GlhubText.meta,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
                 )
             }
@@ -492,10 +447,10 @@ private fun AccountCard(
 @Composable
 private fun AboutLink(label: String, url: String, ctx: android.content.Context) {
     Row(
-        Modifier.fillMaxWidth().clickable { ctx.openUrl(url) }.padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clickable { ctx.openUrl(url) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(label, fontSize = GlhubText.secondary, modifier = Modifier.weight(1f))
         Icon(
             Icons.Outlined.OpenInNew,
             contentDescription = null,

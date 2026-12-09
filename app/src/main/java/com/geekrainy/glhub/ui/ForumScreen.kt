@@ -1,6 +1,5 @@
 package com.geekrainy.glhub.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,7 +43,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -108,156 +106,172 @@ fun ForumScreen(
         if (vm.filtered) runCatching { listState.scrollToItem(0) }
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            GlhubTopBar(
-                title = vm.name.ifBlank { "板块" },
-                subtitle = if (vm.crumbs.size > 1) {
-                    vm.crumbs.dropLast(1).joinToString(" › ") { it.name }
-                } else null,
-                navigationIcon = if (!pinned) {
-                    {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    }
-                } else null,
-                actions = {
-                    IconButton(onClick = {
-                        // 底栏只留一个固定板块：固定的新板块会替换掉原来那个
-                        val replaced = repo.pinned.value.firstOrNull()?.takeIf { it != fid }
-                        when {
-                            isPinned -> {
-                                repo.togglePin(fid)
-                                ctx.toast("已从底栏移除")
-                            }
-                            !subscribed -> {
-                                vm.toggleSubscribe()
-                                repo.togglePin(fid)
-                                ctx.toast(
-                                    if (replaced != null) "已替换底栏固定板块，排在最前"
-                                    else "已订阅并固定到底栏首位"
-                                )
-                            }
-                            else -> {
-                                repo.togglePin(fid)
-                                ctx.toast(
-                                    if (replaced != null) "已替换底栏固定板块，排在最前"
-                                    else "已固定到底栏首位"
-                                )
-                            }
-                        }
-                    }) {
-                        Icon(
-                            if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                            contentDescription = "固定到底栏",
-                            tint = if (isPinned) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = {
-                        val added = vm.toggleSubscribe()
-                        ctx.toast(if (added) "已订阅本板块" else "已取消订阅")
-                    }) {
-                        Icon(
-                            if (subscribed) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = "订阅板块",
-                            tint = if (subscribed) MaterialTheme.colorScheme.secondary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                    IconButton(onClick = { vm.load(vm.page, true) }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
-                    }
-                },
-            )
-        }
-    ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
-            FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
-            Box(Modifier.fillMaxSize()) {
+    GlhubScaffold(
+        title = vm.name.ifBlank { "板块" },
+        subtitle = if (vm.crumbs.size > 1) {
+            vm.crumbs.dropLast(1).joinToString(" › ") { it.name }
+        } else null,
+        navigationIcon = if (!pinned) {
+            {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                }
+            }
+        } else null,
+        actions = {
+            IconButton(onClick = {
+                // 底栏只留一个固定板块：固定的新板块会替换掉原来那个
+                val replaced = repo.pinned.value.firstOrNull()?.takeIf { it != fid }
                 when {
-                    vm.threads.isEmpty() && vm.loading -> LoadingBox("正在读取帖子列表…")
-                    vm.threads.isEmpty() && vm.error != null -> ErrorBox(vm.error!!) { vm.load(1) }
-                    vm.threads.isEmpty() && vm.filtered ->
-                        EmptyBox("没有符合筛选的帖子", "换个排序或分类试试")
-                    vm.threads.isEmpty() -> EmptyBox("这个板块还没有帖子", "下拉可刷新")
-                    else -> PullToRefreshBox(
-                        isRefreshing = vm.refreshing,
-                        onRefresh = { vm.load(vm.page, true) },
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = 12.dp,
-                                top = 8.dp,
-                                // 底栏是沉浸式浮层，留出它的高度，最后一条才能滚上来
-                                bottom = 20.dp + LocalBottomBarSpace.current
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (vm.subForums.isNotEmpty()) {
-                                item {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(vm.subForums) { sub ->
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.surface,
-                                                shape = RoundedCornerShape(20.dp),
-                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                                modifier = Modifier.clickable { onOpenForum(sub.fid) }
-                                            ) {
-                                                Text(
-                                                    sub.name,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                                    fontSize = 12.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            items(vm.threads, key = { it.tid }) { item ->
-                                ThreadCard(item) { onOpenThread(item.tid) }
-                            }
-                            item {
-                                Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                                    if (vm.loadingMore) {
-                                        Row(
-                                            Modifier.fillMaxWidth().padding(12.dp),
-                                            horizontalArrangement = Arrangement.Center
-                                        ) {
-                                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                                        }
-                                    }
-                                    Pager(
-                                        current = vm.page,
-                                        total = vm.totalPages,
-                                        onPrev = {
-                                            vm.load(vm.page - 1)
-                                            scope.launch { listState.animateScrollToItem(0) }
-                                        },
-                                        onNext = {
-                                            vm.load(vm.page + 1)
-                                            scope.launch { listState.animateScrollToItem(0) }
-                                        }
-                                    )
-                                    if (vm.page > 1) {
-                                        Spacer(Modifier.height(8.dp))
+                    isPinned -> {
+                        repo.togglePin(fid)
+                        ctx.toast("已从底栏移除")
+                    }
+                    !subscribed -> {
+                        vm.toggleSubscribe()
+                        repo.togglePin(fid)
+                        ctx.toast(
+                            if (replaced != null) "已替换底栏固定板块，排在最前"
+                            else "已订阅并固定到底栏首位"
+                        )
+                    }
+                    else -> {
+                        repo.togglePin(fid)
+                        ctx.toast(
+                            if (replaced != null) "已替换底栏固定板块，排在最前"
+                            else "已固定到底栏首位"
+                        )
+                    }
+                }
+            }) {
+                Icon(
+                    if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                    contentDescription = "固定到底栏",
+                    tint = if (isPinned) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(onClick = {
+                val added = vm.toggleSubscribe()
+                ctx.toast(if (added) "已订阅本板块" else "已取消订阅")
+            }) {
+                Icon(
+                    if (subscribed) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = "订阅板块",
+                    tint = if (subscribed) MaterialTheme.colorScheme.secondary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            IconButton(onClick = { vm.load(vm.page, true) }) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
+            }
+        },
+    ) {
+        val top = LocalTopBarSpace.current
+        val bottom = LocalBottomBarSpace.current
+        when {
+            // 首次请求还没回来：只显示筛选条 + 加载态，不会误报「这个板块还没有帖子」
+            vm.threads.isEmpty() && (vm.loading || !vm.loaded) ->
+                Column(Modifier.fillMaxSize().padding(top = top)) {
+                    FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
+                    LoadingBox("正在读取帖子列表…")
+                }
+
+            vm.threads.isEmpty() && vm.error != null ->
+                Column(Modifier.fillMaxSize().padding(top = top)) {
+                    FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
+                    ErrorBox(vm.error!!) { vm.load(1) }
+                }
+
+            vm.threads.isEmpty() && vm.filtered ->
+                Column(Modifier.fillMaxSize().padding(top = top)) {
+                    FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
+                    EmptyBox("没有符合筛选的帖子", "换个排序或分类试试")
+                }
+
+            vm.threads.isEmpty() ->
+                Column(Modifier.fillMaxSize().padding(top = top)) {
+                    FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
+                    EmptyBox("这个板块还没有帖子", "可以刷新试试")
+                }
+
+            else -> PullToRefreshBox(
+                isRefreshing = vm.refreshing,
+                onRefresh = { vm.load(vm.page, true) },
+                modifier = Modifier.fillMaxSize()
+            ) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        start = GlhubSpace.page,
+                        end = GlhubSpace.page,
+                        // 顶栏与底栏都是浮层：列表从顶栏下面开始，最后一条能滚到底栏上面
+                        top = top,
+                        bottom = 20.dp + bottom
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(GlhubSpace.gap)
+                ) {
+                    // 筛选条跟着列表一起滚，滚上去之后被顶栏模糊掉，不占固定位置
+                    item {
+                        FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
+                    }
+                    if (vm.subForums.isNotEmpty()) {
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(vm.subForums) { sub ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shape = RoundedCornerShape(20.dp),
+                                        shadowElevation = 1.dp,
+                                        modifier = Modifier.clickable { onOpenForum(sub.fid) }
+                                    ) {
                                         Text(
-                                            "当前第 ${vm.page} 页 · 共 ${vm.totalPages} 页",
-                                            modifier = Modifier.fillMaxWidth(),
-                                            fontSize = 11.sp,
-                                            color = metaColor(),
-                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                            sub.name,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            fontSize = GlhubText.meta,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                    items(vm.threads, key = { it.tid }) { item ->
+                        ThreadCard(item) { onOpenThread(item.tid) }
+                    }
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                            if (vm.loadingMore) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Pager(
+                                current = vm.page,
+                                total = vm.totalPages,
+                                onPrev = {
+                                    vm.load(vm.page - 1)
+                                    scope.launch { listState.animateScrollToItem(0) }
+                                },
+                                onNext = {
+                                    vm.load(vm.page + 1)
+                                    scope.launch { listState.animateScrollToItem(0) }
+                                }
+                            )
+                            if (vm.page > 1) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "当前第 ${vm.page} 页 · 共 ${vm.totalPages} 页",
+                                    modifier = Modifier.fillMaxWidth(),
+                                    fontSize = GlhubText.tag,
+                                    color = metaColor(),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -281,9 +295,9 @@ private fun FilterBar(
 ) {
     var sortMenu by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -293,7 +307,7 @@ private fun FilterBar(
                     label = {
                         Text(
                             vm.filter.sort.label,
-                            fontSize = 12.sp,
+                            fontSize = GlhubText.meta,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -327,7 +341,7 @@ private fun FilterBar(
                             text = {
                                 Text(
                                     mode.label,
-                                    fontSize = 13.sp,
+                                    fontSize = GlhubText.secondary,
                                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (active) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurface
@@ -353,7 +367,7 @@ private fun FilterBar(
                         text = {
                             Text(
                                 "重置浏览设定",
-                                fontSize = 13.sp,
+                                fontSize = GlhubText.secondary,
                                 color = if (vm.filtered) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.outline
                             )
@@ -379,7 +393,7 @@ private fun FilterBar(
                     }
                 },
                 label = {
-                    Text("置顶帖", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("置顶帖", fontSize = GlhubText.meta, fontWeight = FontWeight.Medium)
                 },
                 leadingIcon = {
                     Icon(
@@ -410,7 +424,7 @@ private fun FilterBar(
             if (vm.filtered) {
                 Text(
                     "已筛选",
-                    fontSize = 11.sp,
+                    fontSize = GlhubText.tag,
                     color = MaterialTheme.colorScheme.secondary
                 )
             }
@@ -418,7 +432,7 @@ private fun FilterBar(
 
         if (vm.types.isNotEmpty()) {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 item {
@@ -454,12 +468,12 @@ private fun CategoryChip(text: String, selected: Boolean, onClick: () -> Unit, c
         onClick = onClick,
         label = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text, fontSize = 11.5.sp, maxLines = 1)
+                Text(text, fontSize = GlhubText.meta, maxLines = 1)
                 if (!count.isNullOrBlank()) {
                     Spacer(Modifier.width(3.dp))
                     Text(
                         count,
-                        fontSize = 9.5.sp,
+                        fontSize = GlhubText.tag,
                         color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.outline
                     )
@@ -484,60 +498,52 @@ private fun CategoryChip(text: String, selected: Boolean, onClick: () -> Unit, c
 
 @Composable
 private fun ThreadCard(item: ThreadItem, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
-    ) {
-        Column(Modifier.padding(horizontal = 13.dp, vertical = 11.dp)) {
-            if (item.badges.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 5.dp)) {
-                    item.badges.forEach { b ->
-                        Tag(
-                            b,
-                            if (b.contains("置顶")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
-                        )
-                    }
+    GlhubCard(onClick = onClick) {
+        if (item.badges.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                item.badges.forEach { b ->
+                    Tag(
+                        b,
+                        if (b.contains("置顶")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
+                    )
                 }
             }
+        }
+        Text(
+            item.title,
+            fontSize = GlhubText.title,
+            fontWeight = FontWeight.Medium,
+            lineHeight = 22.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (!item.preview.isNullOrBlank()) {
+            Spacer(Modifier.height(5.dp))
             Text(
-                item.title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                lineHeight = 21.sp,
+                item.preview,
+                fontSize = GlhubText.secondary,
+                lineHeight = 19.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (!item.preview.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!item.author.isNullOrBlank()) {
                 Text(
-                    item.preview,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    item.author,
+                    fontSize = GlhubText.meta,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
                 )
+                Text("  ·  ", fontSize = GlhubText.meta, color = metaColor())
             }
-            Spacer(Modifier.height(7.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!item.author.isNullOrBlank()) {
-                    Text(
-                        item.author,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1
-                    )
-                    Text("  ·  ", fontSize = 11.sp, color = metaColor())
-                }
-                if (!item.views.isNullOrBlank()) {
-                    Text("${item.views} 浏览", fontSize = 11.sp, color = metaColor())
-                    Text("  ·  ", fontSize = 11.sp, color = metaColor())
-                }
-                Text("${item.replies ?: "0"} 回复", fontSize = 11.sp, color = metaColor())
+            if (!item.views.isNullOrBlank()) {
+                Text("${item.views} 浏览", fontSize = GlhubText.meta, color = metaColor())
+                Text("  ·  ", fontSize = GlhubText.meta, color = metaColor())
             }
+            Text("${item.replies ?: "0"} 回复", fontSize = GlhubText.meta, color = metaColor())
         }
     }
 }

@@ -1,20 +1,17 @@
 package com.geekrainy.glhub.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -23,8 +20,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -43,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.geekrainy.glhub.data.Store
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
     val repo = rememberRepo()
@@ -52,105 +47,113 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
     val ctx = LocalContext.current
     var tab by remember { mutableStateOf(0) }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            GlhubTopBar(
-                title = "我的收藏",
-                subtitle = "${subs.forums.size} 个板块 · ${subs.threads.size} 篇帖子"
-            )
-        }
-    ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
-            TabRow(
-                selectedTabIndex = tab,
-                containerColor = MaterialTheme.colorScheme.background,
-                contentColor = MaterialTheme.colorScheme.primary
-            ) {
-                Tab(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    text = { Text("板块订阅", fontSize = 13.sp, fontWeight = if (tab == 0) FontWeight.SemiBold else FontWeight.Normal) }
-                )
-                Tab(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    text = { Text("帖子收藏", fontSize = 13.sp, fontWeight = if (tab == 1) FontWeight.SemiBold else FontWeight.Normal) }
-                )
+    GlhubScaffold(
+        title = "我的收藏",
+        subtitle = "${subs.forums.size} 个板块 · ${subs.threads.size} 篇帖子"
+    ) {
+        val top = LocalTopBarSpace.current
+        val bottom = LocalBottomBarSpace.current
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = GlhubSpace.page,
+                end = GlhubSpace.page,
+                top = top,
+                bottom = 20.dp + bottom
+            ),
+            verticalArrangement = Arrangement.spacedBy(GlhubSpace.gap)
+        ) {
+            // 标签栏吸顶：列表往上滚时它停在顶栏下面，顶栏则把它模糊成一层底色
+            stickyHeader {
+                TabRow(
+                    selectedTabIndex = tab,
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 2.dp)
+                ) {
+                    Tab(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        text = {
+                            Text(
+                                "板块订阅",
+                                fontSize = GlhubText.secondary,
+                                fontWeight = if (tab == 0) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    )
+                    Tab(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        text = {
+                            Text(
+                                "帖子收藏",
+                                fontSize = GlhubText.secondary,
+                                fontWeight = if (tab == 1) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    )
+                }
             }
 
             if (tab == 0) {
                 if (subs.forums.isEmpty()) {
-                    EmptyBox("还没有订阅板块", "在论坛首页点击板块右侧的书签图标即可订阅")
+                    item {
+                        EmptyBox("还没有订阅板块", "在论坛首页点击板块右侧的书签图标即可订阅")
+                    }
                 } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarSpace.current),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item {
-                            Text(
-                                "订阅后可点图钉把板块固定到底栏（最多 ${Store.MAX_PINNED} 个），直接从底栏进入该板块",
-                                fontSize = 11.sp,
-                                lineHeight = 16.sp,
-                                color = metaColor(),
-                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
-                            )
-                        }
-                        items(subs.forums, key = { it.fid }) { forum ->
-                            val isPinned = pinnedIds.contains(forum.fid)
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isPinned) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.outlineVariant
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenForum(forum.fid) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 12.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    ForumIcon(forum, 34)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        forum.name,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                    item {
+                        Text(
+                            "底栏只留 ${Store.MAX_PINNED} 个固定板块并排在首位：点图钉固定，再点别的板块就会替换掉它",
+                            fontSize = GlhubText.tag,
+                            lineHeight = 17.sp,
+                            color = metaColor(),
+                            modifier = Modifier.padding(horizontal = 2.dp)
+                        )
+                    }
+                    items(subs.forums, key = { it.fid }) { forum ->
+                        val isPinned = pinnedIds.contains(forum.fid)
+                        GlhubCard(
+                            onClick = { onOpenForum(forum.fid) },
+                            contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                ForumIcon(forum, 36)
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    forum.name,
+                                    fontSize = GlhubText.title,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                IconButton(onClick = {
+                                    if (!isPinned && pinnedIds.size >= Store.MAX_PINNED) {
+                                        ctx.toast("底栏最多固定 ${Store.MAX_PINNED} 个板块")
+                                    } else {
+                                        val now = repo.togglePin(forum.fid)
+                                        ctx.toast(if (now) "已固定到底栏首位" else "已从底栏移除")
+                                    }
+                                }) {
+                                    Icon(
+                                        if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                        contentDescription = if (isPinned) "取消固定" else "固定到底栏",
+                                        tint = if (isPinned) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(19.dp)
                                     )
-                                    IconButton(onClick = {
-                                        if (!isPinned && pinnedIds.size >= Store.MAX_PINNED) {
-                                            ctx.toast("底栏最多固定 ${Store.MAX_PINNED} 个板块")
-                                        } else {
-                                            val now = repo.togglePin(forum.fid)
-                                            ctx.toast(if (now) "已固定到底栏" else "已从底栏移除")
-                                        }
-                                    }) {
-                                        Icon(
-                                            if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                            contentDescription = if (isPinned) "取消固定" else "固定到底栏",
-                                            tint = if (isPinned) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outline,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                    IconButton(onClick = {
-                                        repo.toggleForumSub(forum)
-                                        ctx.toast("已取消订阅")
-                                    }) {
-                                        Icon(
-                                            Icons.Outlined.DeleteOutline,
-                                            contentDescription = "取消订阅",
-                                            tint = MaterialTheme.colorScheme.outline,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
+                                }
+                                IconButton(onClick = {
+                                    repo.toggleForumSub(forum)
+                                    ctx.toast("已取消订阅")
+                                }) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = "取消订阅",
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
                         }
@@ -158,55 +161,45 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                 }
             } else {
                 if (subs.threads.isEmpty()) {
-                    EmptyBox("还没有收藏帖子", "在帖子右上角点击书签图标即可收藏")
+                    item {
+                        EmptyBox("还没有收藏帖子", "在帖子右上角点击书签图标即可收藏")
+                    }
                 } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + LocalBottomBarSpace.current),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(subs.threads, key = { it.tid }) { thread ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenThread(thread.tid) }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 12.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            thread.title,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            lineHeight = 20.sp,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.size(4.dp))
-                                        Text(
-                                            listOfNotNull(
-                                                thread.author ?: "未知作者",
-                                                thread.replies?.let { "$it 回复" }
-                                            ).joinToString("  ·  "),
-                                            fontSize = 11.sp,
-                                            color = metaColor()
-                                        )
-                                    }
-                                    IconButton(onClick = {
-                                        repo.toggleThreadSub(thread)
-                                        ctx.toast("已取消收藏")
-                                    }) {
-                                        Icon(
-                                            Icons.Outlined.DeleteOutline,
-                                            contentDescription = "取消收藏",
-                                            tint = MaterialTheme.colorScheme.outline,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
+                    items(subs.threads, key = { it.tid }) { thread ->
+                        GlhubCard(
+                            onClick = { onOpenThread(thread.tid) },
+                            contentPadding = PaddingValues(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        thread.title,
+                                        fontSize = GlhubText.title,
+                                        fontWeight = FontWeight.Medium,
+                                        lineHeight = 21.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.size(5.dp))
+                                    Text(
+                                        listOfNotNull(
+                                            thread.author ?: "未知作者",
+                                            thread.replies?.let { "$it 回复" }
+                                        ).joinToString("  ·  "),
+                                        fontSize = GlhubText.meta,
+                                        color = metaColor()
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    repo.toggleThreadSub(thread)
+                                    ctx.toast("已取消收藏")
+                                }) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = "取消收藏",
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
                         }

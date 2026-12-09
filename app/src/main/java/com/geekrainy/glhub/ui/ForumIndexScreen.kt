@@ -1,6 +1,5 @@
 package com.geekrainy.glhub.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -24,8 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -38,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.geekrainy.glhub.data.Forum
 import com.geekrainy.glhub.data.ForumGroup
@@ -55,25 +50,30 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
 
     LaunchedEffect(Unit) { vm.ensureLoaded() }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            GlhubTopBar(
-                title = "glhub",
-                subtitle = "高楼迷论坛 · 摩天大楼 城市建设 商业地产",
-                actions = {
-                    IconButton(onClick = { vm.load(true) }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
-                    }
-                }
-            )
+    GlhubScaffold(
+        title = "glhub",
+        subtitle = "高楼迷论坛 · 摩天大楼 城市建设 商业地产",
+        actions = {
+            IconButton(onClick = { vm.load(true) }) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "刷新", modifier = Modifier.size(21.dp))
+            }
         }
-    ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
+    ) {
+        val top = LocalTopBarSpace.current
+        val bottom = LocalBottomBarSpace.current
+        Box(Modifier.fillMaxSize()) {
             when {
-                vm.groups.isEmpty() && vm.loading -> LoadingBox("正在读取板块列表…")
-                vm.groups.isEmpty() && vm.error != null -> ErrorBox(vm.error!!) { vm.load() }
-                vm.groups.isEmpty() -> EmptyBox("暂无板块数据", "下拉可刷新")
+                vm.groups.isEmpty() && vm.loading ->
+                    Column(Modifier.fillMaxSize().padding(top = top)) { LoadingBox("正在读取板块列表…") }
+
+                vm.groups.isEmpty() && vm.error != null ->
+                    Column(Modifier.fillMaxSize().padding(top = top)) { ErrorBox(vm.error!!) { vm.load() } }
+
+                vm.groups.isEmpty() ->
+                    Column(Modifier.fillMaxSize().padding(top = top)) {
+                        EmptyBox("暂无板块数据", "可以刷新试试")
+                    }
+
                 else -> PullToRefreshBox(
                     isRefreshing = vm.refreshing,
                     onRefresh = { vm.load(true) },
@@ -81,12 +81,12 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
                 ) {
                     LazyColumn(
                         contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 8.dp,
-                            bottom = 20.dp + LocalBottomBarSpace.current
+                            start = GlhubSpace.page,
+                            end = GlhubSpace.page,
+                            top = top,
+                            bottom = 20.dp + bottom
                         ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(GlhubSpace.gap)
                     ) {
                         items(vm.groups) { group ->
                             GroupCard(
@@ -103,7 +103,7 @@ fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
                             Text(
                                 "glhub · 内容来自 gaoloumi.cc 手机版页面",
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                fontSize = 11.sp,
+                                fontSize = GlhubText.tag,
                                 color = metaColor(),
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
@@ -122,41 +122,33 @@ private fun GroupCard(
     onOpenForum: (Int) -> Unit,
     onToggleSub: (Forum) -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    group.name,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "${group.forums.size} 个板块",
-                    fontSize = 11.sp,
-                    color = metaColor()
-                )
-            }
-            HLine(startIndent = 14.dp)
-            group.forums.forEachIndexed { index, forum ->
-                ForumRow(
-                    forum = forum,
-                    isSub = subscribed(forum.fid),
-                    onClick = { onOpenForum(forum.fid) },
-                    onToggleSub = { onToggleSub(forum) }
-                )
-                if (index != group.forums.lastIndex) HLine(startIndent = 62.dp)
-            }
+    GlhubCard(contentPadding = PaddingValues(0.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                group.name,
+                fontSize = GlhubText.sub,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "${group.forums.size} 个板块",
+                fontSize = GlhubText.tag,
+                color = metaColor()
+            )
+        }
+        HLine(startIndent = 14.dp)
+        group.forums.forEachIndexed { index, forum ->
+            ForumRow(
+                forum = forum,
+                isSub = subscribed(forum.fid),
+                onClick = { onOpenForum(forum.fid) },
+                onToggleSub = { onToggleSub(forum) }
+            )
+            if (index != group.forums.lastIndex) HLine(startIndent = 62.dp)
         }
     }
 }
@@ -167,26 +159,32 @@ private fun ForumRow(forum: Forum, isSub: Boolean, onClick: () -> Unit, onToggle
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ForumIcon(forum, 36)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 forum.name,
-                fontSize = 14.5.sp,
+                fontSize = GlhubText.title,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.size(2.dp))
+            Spacer(Modifier.size(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("主题 ${forum.threads ?: "-"}", fontSize = 11.sp, color = metaColor())
-                Text("  ·  ", fontSize = 11.sp, color = metaColor())
-                Text("帖 ${forum.posts ?: "-"}", fontSize = 11.sp, color = metaColor())
+                Text("主题 ${forum.threads ?: "-"}", fontSize = GlhubText.meta, color = metaColor())
+                Text("  ·  ", fontSize = GlhubText.meta, color = metaColor())
+                Text("帖 ${forum.posts ?: "-"}", fontSize = GlhubText.meta, color = metaColor())
                 if (!forum.lastPost.isNullOrBlank()) {
-                    Text("  ·  ${forum.lastPost}", fontSize = 11.sp, color = metaColor(), maxLines = 1)
+                    Text(
+                        "  ·  ${forum.lastPost}",
+                        fontSize = GlhubText.meta,
+                        color = metaColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

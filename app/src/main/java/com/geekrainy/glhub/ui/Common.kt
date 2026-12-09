@@ -68,6 +68,12 @@ fun metaColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha =
  */
 val LocalBottomBarSpace = staticCompositionLocalOf { 0.dp }
 
+/**
+ * 顶栏占掉的高度（含状态栏）。列表把它加进 contentPadding 的 top，
+ * 首项不会被顶栏挡住，而滚动时又能钻到半透明顶栏下面。
+ */
+val LocalTopBarSpace = staticCompositionLocalOf { 0.dp }
+
 fun Context.toast(msg: String) {
     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 }
@@ -128,7 +134,8 @@ fun Pager(
     if (total <= 1) return
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(GlhubSpace.cardRadius),
+        shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -148,7 +155,7 @@ fun Pager(
             ) {
                 Text(
                     "$current / $total",
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (jumpable) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurface
@@ -178,7 +185,7 @@ fun Pager(
 private fun PageAction(text: String, enabled: Boolean, onClick: () -> Unit) {
     Text(
         text,
-        fontSize = 12.5.sp,
+        fontSize = GlhubText.secondary,
         fontWeight = if (enabled) FontWeight.Medium else FontWeight.Normal,
         color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
         modifier = Modifier
