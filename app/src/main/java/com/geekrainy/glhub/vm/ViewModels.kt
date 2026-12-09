@@ -1,0 +1,348 @@
+package com.geekrainy.glhub.vm
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.geekrainy.glhub.App
+import com.geekrainy.glhub.Repo
+import com.geekrainy.glhub.data.Crumb
+import com.geekrainy.glhub.data.Forum
+import com.geekrainy.glhub.data.ForumFilter
+import com.geekrainy.glhub.data.ForumGroup
+import com.geekrainy.glhub.data.LoginState
+import com.geekrainy.glhub.data.SortMode
+import com.geekrainy.glhub.data.ThreadDetail
+import com.geekrainy.glhub.data.ThreadItem
+import com.geekrainy.glhub.data.ThreadType
+import kotlinx.coroutines.launch
+import java.net.UnknownHostException
+import java.net.SocketTimeoutException
+
+inline fun <reified T : ViewModel> appVm(crossinline create: (Repo) -> T): ViewModelProvider.Factory =
+    viewModelFactory {
+        initializer {
+            val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as App
+            create(app.repo)
+        }
+    }
+
+fun Throwable.friendly(): String = when (this) {
+    is UnknownHostException -> "网络连接失败，请检查网络后重试"
+    is SocketTimeoutException -> "连接超时，请稍后重试"
+    else -> message ?: "出错了，请稍后重试"
+}
+
+class ForumIndexVm(private val repo: Repo) : ViewModel() {
+    var loading by mutableStateOf(false); private set
+    var refreshing by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    var groups by mutableStateOf<List<ForumGroup>>(emptyList()); private set
+    private var started = false
+
+    fun ensureLoaded() {
+        if (!started) {
+            started = true
+            load()
+        }
+    }
+
+    fun load(refresh: Boolean = false) {
+        if (loading) return
+        loading = true
+        if (refresh) refreshing = true
+        error = null
+        viewModelScope.launch {
+            runCatching { repo.api.forumIndex() }
+                .onSuccess { groups = it }
+                .onFailure { if (groups.isEmpty()) error = it.friendly() }
+            loading = false
+            refreshing = false
+        }
+    }
+}
+
+class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : ViewModel() {
+    var name by mutableStateOf(initialName); private set
+    var crumbs by mutableStateOf<List<Crumb>>(emptyList()); private set
+    var subForums by mutableStateOf<List<Forum>>(emptyList()); private set
+    var types by mutableStateOf<List<ThreadType>>(emptyList()); private set
+    var filter by mutableStateOf(repo.store.filterOf(fid)); private set
+    var threads by mutableStateOf<List<ThreadItem>>(emptyList()); private set
+    var page by mutableStateOf(1); private set
+    var totalPages by mutableStateOf(1); private set
+    var loading by mutableStateOf(false); private set
+    var refreshing by mutableStateOf(false); private set
+    var loadingMore by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    private var started = false
+
+    /** 服务端返回的原始列表（含置顶帖），实际展示时会按设定过滤 */
+    private var rawThreads: List<ThreadItem> = emptyList()
+
+    val subscribed: Boolean get() = repo.isForumSub(fid)
+    val filtered: Boolean get() = filter != ForumFilter()
+    val hiddenStickyCount: Int get() = rawThreads.count { it.sticky }
+
+    fun ensureLoaded() {
+        if (!started) {
+            started = true
+            load(1)
+        }
+    }
+
+    fun load(target: Int, refresh: Boolean = false) {
+        if (loading) return
+        loading = true
+        if (refresh) refreshing = true
+        error = null
+        viewModelScope.launch {
+            runCatching { repo.api.forumPage(fid, target, filter.typeId, filter.sort) }
+                .onSuccess { p ->
+                    name = p.name.ifBlank { name }
+                    crumbs = p.crumbs
+                    subForums = p.subForums
+                    if (p.types.isNotEmpty()) {
+                        // 服务端对当前激活分类不给 typeid（解析成 -1），用当前筛选值补回
+                        val resolved = p.types.map {
+                            if (it.typeId < 0) it.copy(typeId = filter.typeId ?: -1) else it
+                        }.filter { it.typeId > 0 }
+                        if (resolved.isNotEmpty()) types = resolved
+                    }
+                    rawThreads = p.threads
+                    applyStickyFilter()
+                    page = p.page
+                    totalPages = p.totalPages
+                    if (p.threads.isEmpty() && p.notice != null) error = p.notice
+                }
+                .onFailure { error = it.friendly() }
+            loading = false
+            refreshing = false
+        }
+    }
+
+    /** 滚动到底部时自动加载下一页 */
+    fun loadMore() {
+        if (loadingMore || loading || page >= totalPages) return
+        loadingMore = true
+        viewModelScope.launch {
+            runCatching { repo.api.forumPage(fid, page + 1, filter.typeId, filter.sort) }
+                .onSuccess { p ->
+                    rawThreads = rawThreads + p.threads.filterNot { t -> rawThreads.any { it.tid == t.tid } }
+                    applyStickyFilter()
+                    page = p.page
+                    totalPages = p.totalPages
+                }
+                .onFailure { error = it.friendly() }
+            loadingMore = false
+        }
+    }
+
+    // ---------------- 排序 / 分类 / 置顶帖 ----------------
+
+    fun setSort(sort: SortMode) {
+        if (filter.sort == sort) return
+        applyFilter(filter.copy(sort = sort))
+    }
+
+    fun setType(typeId: Int?) {
+        if (filter.typeId == typeId) return
+        applyFilter(filter.copy(typeId = typeId))
+    }
+
+    /** 置顶帖显示开关：只在本地过滤，不需要重新请求 */
+    fun toggleSticky() {
+        filter = filter.copy(showSticky = !filter.showSticky)
+        repo.store.saveFilter(fid, filter)
+        applyStickyFilter()
+    }
+
+    fun resetFilter() {
+        if (filter == ForumFilter()) return
+        applyFilter(ForumFilter())
+    }
+
+    private fun applyFilter(next: ForumFilter) {
+        filter = next
+        repo.store.saveFilter(fid, next)
+        rawThreads = emptyList()
+        threads = emptyList()
+        page = 1
+        totalPages = 1
+        load(1)
+    }
+
+    private fun applyStickyFilter() {
+        threads = if (filter.showSticky) rawThreads else rawThreads.filterNot { it.sticky }
+    }
+
+    fun toggleSubscribe(): Boolean = repo.toggleForumSub(
+        Forum(fid = fid, name = name)
+    )
+}
+
+class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
+    var detail by mutableStateOf<ThreadDetail?>(null); private set
+    var loading by mutableStateOf(false); private set
+    var refreshing by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    var posting by mutableStateOf(false); private set
+    var toast by mutableStateOf<String?>(null); private set
+    var subscribed by mutableStateOf(repo.isThreadSub(tid)); private set
+    var replyText by mutableStateOf("")
+    /** 上一次加载时是游客态（用来判断是否需要因为登录而刷新） */
+    var guestLoaded by mutableStateOf(false); private set
+    private var started = false
+
+    fun ensureLoaded() {
+        if (!started) {
+            started = true
+            load(1)
+        }
+    }
+
+    fun load(target: Int, refresh: Boolean = false) {
+        if (loading) return
+        loading = true
+        if (refresh) refreshing = true
+        error = null
+        viewModelScope.launch {
+            runCatching { repo.api.thread(tid, target) }
+                .onSuccess { d ->
+                    detail = d
+                    guestLoaded = repo.login.value == null
+                    subscribed = repo.isThreadSub(tid)
+                    repo.pushHistory(ThreadItem(tid = tid, title = d.title, author = d.posts.firstOrNull()?.author))
+                }
+                .onFailure { error = it.friendly() }
+            loading = false
+            refreshing = false
+        }
+    }
+
+    fun goPage(target: Int) {
+        val d = detail ?: return
+        val p = target.coerceIn(1, d.totalPages)
+        if (p == d.page) return
+        load(p)
+    }
+
+    /** 登录态由游客变为已登录时重新拉一次，把游客看不到的图片/附件显示出来 */
+    fun onLoginChanged(loggedIn: Boolean) {
+        if (!loggedIn || !guestLoaded) return
+        guestLoaded = false
+        toast = "已登录，正在刷新帖子内容"
+        val target = detail?.page ?: 1
+        if (loading) {
+            viewModelScope.launch {
+                while (loading) kotlinx.coroutines.delay(120)
+                load(target, refresh = true)
+            }
+        } else {
+            load(target, refresh = true)
+        }
+    }
+
+    fun toggleSubscribe(): Boolean {
+        val d = detail ?: return false
+        val added = repo.toggleThreadSub(
+            ThreadItem(
+                tid = tid,
+                title = d.title,
+                author = d.posts.firstOrNull()?.author,
+                preview = d.posts.firstOrNull()?.segments?.filterIsInstance<com.geekrainy.glhub.data.Seg.Text>()
+                    ?.firstOrNull()?.text?.take(80),
+                replies = d.replies,
+            )
+        )
+        subscribed = added
+        toast = if (added) "已加入收藏" else "已取消收藏"
+        // 登录时顺带同步到论坛账号的收藏夹
+        if (added && repo.login.value != null) {
+            viewModelScope.launch {
+                val r = repo.api.favoriteThread(tid, d.formhash)
+                if (!r.ok) toast = "已本地收藏（论坛收藏未同步）"
+            }
+        }
+        return added
+    }
+
+    fun reply(text: String = replyText, onDone: () -> Unit = {}) {
+        val d = detail ?: return
+        if (posting) return
+        if (text.isBlank()) {
+            toast = "请输入回复内容"
+            return
+        }
+        val fid = d.fid ?: run {
+            toast = "无法确定板块 ID"
+            return
+        }
+        posting = true
+        viewModelScope.launch {
+            val r = repo.api.reply(fid, tid, text.trim())
+            posting = false
+            toast = r.message
+            if (r.ok) {
+                replyText = ""
+                load(d.totalPages)
+                onDone()
+            }
+        }
+    }
+
+    fun consumeToast() {
+        toast = null
+    }
+}
+
+class LoginVm(private val repo: Repo) : ViewModel() {
+    var username by mutableStateOf("")
+    var password by mutableStateOf("")
+    var answer by mutableStateOf("")
+    var questionId by mutableStateOf(0)
+    var loading by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+
+    fun submit(onSuccess: (LoginState) -> Unit) {
+        if (loading) return
+        loading = true
+        error = null
+        viewModelScope.launch {
+            val r = repo.api.login(username.trim(), password, questionId, answer.trim())
+            loading = false
+            if (r.ok) {
+                val st = repo.store.login
+                if (st != null) {
+                    repo.setLogin(st)
+                    onSuccess(st)
+                } else {
+                    error = "登录成功但读取账号信息失败"
+                }
+            } else {
+                error = r.message
+            }
+        }
+    }
+}
+
+class ProfileVm(private val repo: Repo) : ViewModel() {
+    var stats by mutableStateOf<List<Pair<String, String>>>(emptyList()); private set
+    var loading by mutableStateOf(false); private set
+
+    fun loadStats() {
+        if (loading) return
+        loading = true
+        viewModelScope.launch {
+            stats = runCatching { repo.api.userStats() }.getOrDefault(emptyList())
+            loading = false
+        }
+    }
+
+    fun logout() = repo.logout()
+}

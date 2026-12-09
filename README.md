@@ -1,0 +1,131 @@
+# glhub
+
+**高楼迷论坛（gaoloumi.cc）的第三方 Android 客户端**——非官方、开源、无广告、无统计。
+
+用 Kotlin + Jetpack Compose 写成，直接解析论坛手机版页面，把 Discuz! 的网页变成原生的浏览、回帖与订阅体验。
+仓库：[github.com/geekrainy/glhub](https://github.com/geekrainy/glhub)
+
+![论坛首页](docs/screenshots/01-论坛首页.png)
+
+> [!IMPORTANT]
+> 本项目与高楼迷论坛官方**无任何关联**，未获其授权或背书。使用第三方客户端可能违反论坛用户协议，
+> 并可能导致账号被限制。请务必阅读 [免责声明](DISCLAIMER.md) 后再使用。
+
+## 功能
+
+| 模块 | 说明 |
+| --- | --- |
+| 板块首页 | 按「综合区 / 建设日记 / 各大区」分组展示全部板块，含图标、主题数、帖子数、最新发帖时间，下拉刷新 |
+| 板块筛选栏 | 顶栏下方一排控件：**排序**（新帖 / 精华帖 / 热帖 / 最多回复）、**置顶帖显示开关**、**分类快捷筛选**（服务端返回的主题分类 + 各自数量）。设定按板块记住，下次进入还是这套 |
+| 帖子列表 | 帖子卡片（置顶/精华标记、标题、预览、作者、浏览/回复数），分页翻页 + 滚动自动加载下一页、子版块跳转、下拉刷新 |
+| 帖子详情 | 楼层式阅读，头像、作者、楼层、发帖时间、引用块、正文图片（自动带 Cookie/Referer），多页翻页 |
+| 登录后刷新 | 帖子页由未登录变为已登录时自动重新拉取当前页，把游客看不到的图片/附件显示出来 |
+| 回帖 | 底部快速回复栏，需登录；提交后自动跳到最新页并刷新 |
+| 登录态 | 用户名/密码登录（含安全提问答案选填），Cookie 持久化到本地，重启 App 仍然登录；可退出登录 |
+| 订阅与收藏 | 板块订阅、帖子收藏（本地即时生效，离线可看），登录状态下自动尝试同步到论坛账号的收藏夹 |
+| 底栏固定板块 | 订阅的板块可「固定到底栏」（最多 3 个），直接在底栏多出一个入口，进去就是该板块的帖子列表 |
+| 深色模式 | 三档：跟随系统 / 浅色 / 深色，跟随系统时随系统切换实时生效 |
+| 我的 | 账号信息、底栏板块管理、最近浏览记录、主题选择、在浏览器打开论坛 |
+
+## 截图
+
+| 板块列表 + 筛选栏 | 排序菜单 | 帖子详情 |
+| --- | --- | --- |
+| ![](docs/screenshots/02-板块列表与筛选.png) | ![](docs/screenshots/03-排序菜单.png) | ![](docs/screenshots/04-帖子详情.png) |
+
+| 登录 | 底栏固定板块 | 我的 / 主题三档 |
+| --- | --- | --- |
+| ![](docs/screenshots/05-登录.png) | ![](docs/screenshots/06-底栏固定板块.png) | ![](docs/screenshots/07-我的与主题三档.png) |
+
+| 深色模式 | 我的收藏 |
+| --- | --- |
+| ![](docs/screenshots/08-深色模式.png) | ![](docs/screenshots/09-我的收藏.png) |
+
+## 安装
+
+从 [Releases](https://github.com/geekrainy/glhub/releases) 下载 APK，或自行构建后安装：
+
+```bash
+adb install -r glhub-1.2.0.apk
+```
+
+- 最低系统：Android 7.0（API 24）
+- 目标系统：Android 14（API 34）
+- 包名：`com.geekrainy.glhub`
+- 体积约 12 MB，无原生 so 库
+
+## 构建
+
+需要 JDK 17+、Android SDK（Platform 36、Build-Tools 36.0.0）。
+
+```bash
+# 1. 指向本机 SDK
+echo "sdk.dir=/path/to/Android/sdk" > local.properties
+
+# 2. 编译（仓库已带 Gradle Wrapper 8.13）
+./gradlew assembleDebug        # 输出 app/build/outputs/apk/debug/
+./gradlew assembleRelease      # 输出 app/build/outputs/apk/release/
+./gradlew testDebugUnitTest    # 解析层单元测试（用真实页面样本，7 个用例）
+```
+
+release 签名读取根目录的 `keystore.properties`（该文件与 `.jks` 均不入库，需自备）：
+
+```properties
+storeFile=glhub-release.jks
+storePassword=...
+keyAlias=glhub
+keyPassword=...
+```
+
+没有该文件时 `assembleRelease` 会产出未签名包。用 Android Studio 直接打开工程根目录亦可运行。
+
+## 技术实现
+
+```
+app/src/main/java/com/geekrainy/glhub/
+├── App.kt              Application，提供全局 Repo 与 Coil 图片加载器（复用同一 OkHttp + Cookie）
+├── Repo.kt             网络 / 账号态 / 订阅 / 底栏固定 / 历史的全局数据入口
+├── MainActivity.kt     Compose 导航骨架（动态底栏：论坛 + 固定板块 + 收藏 + 我的）
+├── data/
+│   ├── Net.kt          OkHttp 封装、磁盘持久化 CookieJar、编码嗅探（UTF-8 / GBK）
+│   ├── Parser.kt       Jsoup 选择器解析板块页 / 帖子页 / 分类栏，正文转「文本 + 图片 + 引用」片段
+│   ├── ForumApi.kt     业务接口：板块、帖子、登录、回帖、收藏
+│   ├── Store.kt        登录信息、订阅、浏览历史、每板块浏览设定、底栏固定（SharedPreferences + JSON）
+│   ├── ThemePrefs.kt   深色模式三档偏好
+│   └── Models.kt       数据模型（含 SortMode / ThreadType / ForumFilter）
+├── ui/                 各页面（Compose + Material 3）
+└── vm/                 ViewModel（加载/分页/筛选/回帖/登录状态）
+```
+
+要点：
+
+- **板块筛选**：分类用 `&filter=typeid&typeid=X`，排序用 `&orderby=heats|replies`，精华用 `&filter=digest`；两者要叠加时精华必须换成 `&digest=1`（`&filter` 只能有一个值）。置顶帖过滤是纯客户端行为，开关不重新请求。
+- **已筛选态的分类栏**：Discuz 在按分类筛选时不会给当前分类的链接带 `typeid`，解析时以 `typeId = -1` 占位，再由 ViewModel 用当前筛选项补回，否则 chips 会少一项。
+- **登录**：GET `member.php?mod=logging&action=login&mobile=2` 取出 `form#loginform` 的 action、`formhash`、`loginhash`，再 POST 表单；成功后通过页面里的 `discuz_uid` 变量校验，并保存 Cookie。
+- **回帖**：POST `forum.php?mod=post&action=reply&fid=..&tid=..&replysubmit=yes`，带 `formhash` 与 `message`，从返回页的提示块读取成功/失败文案。
+- **收藏**：本地库即时写入；已登录时再 POST `home.php?mod=spacecp&ac=favorite&type=thread|forum&id=..&handlekey=favbtn&inajax=1` 同步到论坛收藏夹，失败会提示「已本地收藏（论坛收藏未同步）」，不影响使用。
+- **编码**：站点 `Content-Type` 声明 UTF-8，但模板 `meta` 里写的是 GBK，客户端以响应头为准并做多编码尝试与替换字符检测。
+- **图片**：附件与头像有防盗链/需登录，Coil 复用同一 OkHttp 实例，自动携带 Cookie 与 `Referer: https://gaoloumi.cc/`。
+- **底栏固定**：使用单一参数化路由 `pin/{fid}` + `navArgument`。若按板块动态注册 `composable("pin/$fid")`，导航图会在固定瞬间重建并把页面弹回首页。
+
+## 已知限制
+
+- 页面解析依赖论坛当前使用的 `mobanbus` 手机模板，站点改版后选择器需同步调整（解析逻辑集中在 `Parser.kt`，配套 7 个单元测试用真实页面样本兜底）。
+- 站点未开启「热帖聚合」，`filter=hot` 返回空列表，所以排序里的「热门」用 `orderby=replies`（最多回复）替代。
+- 「精华帖」在个别板块服务端返回的列表与默认一致（该板块未标记精华），属站点数据现状。
+- 未实现：发新主题、站内搜索（论坛搜索接口对游客返回 302，需要登录且页面结构随版本变化大）、私信、评分。
+- 若账号被论坛要求输入验证码（新用户前几帖常见），回帖会失败并在提示里返回服务端原文。
+
+## 隐私
+
+- 密码仅提交至论坛服务器，**不落盘**；本地只保存会话 Cookie、用户 ID / 昵称 / 头像地址，以及你自己的订阅、收藏、浏览历史。
+- 无第三方统计、无广告 SDK、无崩溃上报，不做任何数据外传。
+- `allowBackup=false`，应用数据不进入系统云备份。
+
+## 协议
+
+- 代码：[MIT](LICENSE) © 2026 geekrainy
+- 论坛内容：版权归原作者与论坛运营方所有，本仓库不包含、不转录任何论坛内容；`app/src/test/resources/` 下的 HTML 样本仅用于解析测试，其中的用户名与 UID 已做匿名化替换（统一替换为「网友xxx」与虚构 UID），如权利人仍有异议可移除。
+- 使用须知：[DISCLAIMER.md](DISCLAIMER.md)（非官方声明、账号风险、责任限制、权利通知与下架机制）
+
+本项目为个人学习与自用工具，不接受捐赠，不提供任何付费服务。

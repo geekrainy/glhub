@@ -1,0 +1,28 @@
+# Gradle
+.gradle/
+build/
+app/build/
+
+# Android Studio / IDEA
+.idea/
+*.iml
+.navigation/
+captures/
+
+# 本机路径与签名（不入库）
+local.properties
+keystore.properties
+*.jks
+*.keystore
+
+# 产物
+dist/
+*.apk
+*.aab
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 日志
+*.log

@@ -1,0 +1,3 @@
+-keepattributes Signature
+-dontwarn okhttp3.**
+-dontwarn org.jsoup.**
