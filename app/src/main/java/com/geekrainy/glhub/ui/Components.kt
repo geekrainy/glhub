@@ -40,8 +40,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -82,12 +84,19 @@ object GlhubText {
     val tag = 11.sp
 }
 
-/** 全站统一的间距：页面左右 16dp，卡片之间 10dp，卡片内 14dp */
+/** 全站统一的间距：页面左右 16dp，卡片之间 10dp，卡片内 14dp，顶栏与内容之间 12dp */
 object GlhubSpace {
     val page = 16.dp
     val gap = 10.dp
     val card = 14.dp
     val cardRadius = 16.dp
+
+    /**
+     * 顶栏底边到第一项内容之间的间距。
+     * 顶栏是浮在内容上的模糊层，如果内容紧贴分隔线起步，滚动前后都分不清「内容从哪开始」，
+     * 视觉上像被顶栏压着；留 12dp（和卡片之间的 10dp 同一量级）后首项有呼吸感。
+     */
+    val topGap = 12.dp
 }
 
 /**
@@ -167,7 +176,7 @@ fun GlhubTopBar(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(1.dp)
+                .height(TopBarDivider)
                 .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
         )
     }
@@ -176,11 +185,14 @@ fun GlhubTopBar(
 /** 顶栏内容区高度（不含状态栏） */
 private val TopBarHeight = 52.dp
 
+/** 顶栏底边的分隔线 */
+private val TopBarDivider = 1.dp
+
 /**
  * 页面骨架：模糊顶栏 + 内容。内容整体作为模糊源，顶栏浮在上面。
  *
- * 内容区通过 [LocalTopBarSpace] 拿到顶栏占掉的高度，列表把它加进 contentPadding 的 top，
- * 首项就不会被顶栏挡住，而滚动时又能钻到顶栏下面去。
+ * 内容区通过 [LocalTopBarSpace] 拿到顶栏占掉的高度 + 与顶栏之间的标准间距，列表把它加进
+ * contentPadding 的 top，首项不会被顶栏挡住、也不会紧贴顶栏底边，滚动时又能钻到顶栏下面去。
  */
 @Composable
 fun GlhubScaffold(
@@ -194,7 +206,8 @@ fun GlhubScaffold(
 ) {
     val hazeState = rememberHazeState()
     val density = LocalDensity.current
-    val topSpace = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() } + TopBarHeight
+    val topSpace = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() } +
+        TopBarHeight + TopBarDivider + GlhubSpace.topGap
     val navBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
 
     Box(Modifier.fillMaxSize().background(containerColor)) {
@@ -221,7 +234,28 @@ fun GlhubScaffold(
 }
 
 /**
- * 全站统一的卡片：16dp 圆角 + 1dp 柔和阴影，不描边。
+ * 全站统一的柔和投影。
+ *
+ * Material 默认的 `shadowElevation = 1.dp` 投影在亮色主题下边缘很硬——模糊半径小、浓度高，
+ * 看起来像卡片外面套了一圈细描边，而不是「浮起来一点」。这里把 elevation 调大（加大模糊半径），
+ * 同时把 ambient/spot 颜色压到很低的不透明度（降低浓度）：结果是向外晕开的一圈淡影，没有硬边。
+ *
+ * 颜色固定用黑色而不是 onSurface：深色主题下 onSurface 接近白色，投影会变成一圈发白的「光晕」。
+ */
+@Composable
+fun Modifier.softCardShadow(shape: Shape): Modifier {
+    val shadowColor = Color.Black.copy(alpha = 0.09f)
+    return this.shadow(
+        elevation = 9.dp,
+        shape = shape,
+        clip = false,
+        ambientColor = shadowColor,
+        spotColor = shadowColor,
+    )
+}
+
+/**
+ * 全站统一的卡片：16dp 圆角 + 柔和投影，不描边。
  * 之前各页面的卡片有 14/16 两种圆角、有的带描边有的不带，这里收敛成一种。
  */
 @Composable
@@ -231,12 +265,15 @@ fun GlhubCard(
     contentPadding: PaddingValues = PaddingValues(GlhubSpace.card),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val shape = RoundedCornerShape(GlhubSpace.cardRadius)
     Surface(
-        shape = RoundedCornerShape(GlhubSpace.cardRadius),
+        shape = shape,
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 1.dp,
+        // 投影交给 softCardShadow，这里关掉 Material 自带的那层，避免两套阴影叠加
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
+            .softCardShadow(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Column(Modifier.padding(contentPadding), content = content)

@@ -174,25 +174,25 @@ fun ForumScreen(
         when {
             // 首次请求还没回来：只显示筛选条 + 加载态，不会误报「这个板块还没有帖子」
             vm.threads.isEmpty() && (vm.loading || !vm.loaded) ->
-                Column(Modifier.fillMaxSize().padding(top = top)) {
+                Column(Modifier.fillMaxSize().padding(top = top).padding(horizontal = GlhubSpace.page)) {
                     FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
                     LoadingBox("正在读取帖子列表…")
                 }
 
             vm.threads.isEmpty() && vm.error != null ->
-                Column(Modifier.fillMaxSize().padding(top = top)) {
+                Column(Modifier.fillMaxSize().padding(top = top).padding(horizontal = GlhubSpace.page)) {
                     FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
                     ErrorBox(vm.error!!) { vm.load(1) }
                 }
 
             vm.threads.isEmpty() && vm.filtered ->
-                Column(Modifier.fillMaxSize().padding(top = top)) {
+                Column(Modifier.fillMaxSize().padding(top = top).padding(horizontal = GlhubSpace.page)) {
                     FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
                     EmptyBox("没有符合筛选的帖子", "换个排序或分类试试")
                 }
 
             vm.threads.isEmpty() ->
-                Column(Modifier.fillMaxSize().padding(top = top)) {
+                Column(Modifier.fillMaxSize().padding(top = top).padding(horizontal = GlhubSpace.page)) {
                     FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
                     EmptyBox("这个板块还没有帖子", "可以刷新试试")
                 }

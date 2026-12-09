@@ -69,8 +69,9 @@ fun metaColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha =
 val LocalBottomBarSpace = staticCompositionLocalOf { 0.dp }
 
 /**
- * 顶栏占掉的高度（含状态栏）。列表把它加进 contentPadding 的 top，
- * 首项不会被顶栏挡住，而滚动时又能钻到半透明顶栏下面。
+ * 顶栏占掉的高度（含状态栏、分隔线）**加上顶栏与内容之间的标准间距**（[GlhubSpace.topGap]）。
+ * 列表把它加进 contentPadding 的 top，首项不会被顶栏挡住、也不会紧贴顶栏底边，
+ * 而滚动时又能钻到半透明顶栏下面。
  */
 val LocalTopBarSpace = staticCompositionLocalOf { 0.dp }
 
@@ -132,11 +133,12 @@ fun Pager(
     onLast: (() -> Unit)? = null,
 ) {
     if (total <= 1) return
+    val shape = RoundedCornerShape(GlhubSpace.cardRadius)
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(GlhubSpace.cardRadius),
-        shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+        shape = shape,
+        shadowElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth().softCardShadow(shape)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
