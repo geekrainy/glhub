@@ -22,8 +22,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Login
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.geekrainy.glhub.UpdateState
 import com.geekrainy.glhub.data.Store
 import com.geekrainy.glhub.data.ThemePrefs
 import com.geekrainy.glhub.vm.ProfileVm
@@ -64,14 +68,18 @@ fun ProfileScreen(
     onLogin: () -> Unit,
     onOpenThread: (Long) -> Unit,
     onOpenPinnedForum: (Int) -> Unit = {},
+    onCheckUpdate: () -> Unit = {},
 ) {
     val repo = rememberRepo()
     val vm: ProfileVm = viewModel(factory = appVm { ProfileVm(it) })
     val login by repo.login.collectAsState()
     val subs by repo.subs.collectAsState()
     val pinnedIds by repo.pinned.collectAsState()
+    val update by repo.update.collectAsState()
     val ctx = LocalContext.current
     val mode by ThemePrefs.mode.collectAsState()
+    var autoUpdate by remember { mutableStateOf(repo.store.autoUpdateCheck) }
+
     val config = LocalConfiguration.current
     val systemDark = (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -344,6 +352,70 @@ fun ProfileScreen(
                         AboutLink("免责声明", "https://github.com/geekrainy/glhub/blob/main/DISCLAIMER.md", ctx)
                         AboutLink("开源协议（MIT）", "https://github.com/geekrainy/glhub/blob/main/LICENSE", ctx)
                         AboutLink("项目主页", "https://github.com/geekrainy/glhub", ctx)
+                        Spacer(Modifier.height(6.dp))
+                        val checking = update is UpdateState.Checking
+                        val found = update as? UpdateState.Found
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !checking) { onCheckUpdate() }
+                                .padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("检查更新", fontSize = 13.sp)
+                                Text(
+                                    when (val u = update) {
+                                        UpdateState.Idle ->
+                                            if (versionName.isBlank()) "点击检查" else "当前版本 $versionName"
+                                        UpdateState.Checking -> "正在获取最新版本…"
+                                        UpdateState.Latest -> "已是最新版本"
+                                        UpdateState.NoRelease -> "仓库暂无发布版本"
+                                        UpdateState.Ignored -> "已忽略该版本"
+                                        is UpdateState.Failed -> "检查失败：${u.message}"
+                                        is UpdateState.Found -> "发现新版本 ${u.info.version}"
+                                    },
+                                    fontSize = 11.sp,
+                                    color = if (found != null) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline
+                                )
+                            }
+                            if (checking) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    if (found != null) Icons.Outlined.NewReleases else Icons.Outlined.Refresh,
+                                    contentDescription = null,
+                                    tint = if (found != null) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("自动检查更新", fontSize = 13.sp)
+                                Text(
+                                    "启动时静默检查，6 小时内最多一次",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
+                            Switch(
+                                checked = autoUpdate,
+                                onCheckedChange = {
+                                    autoUpdate = it
+                                    repo.setAutoUpdateCheck(it)
+                                }
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             (if (versionName.isBlank()) "" else "版本 $versionName · ") +

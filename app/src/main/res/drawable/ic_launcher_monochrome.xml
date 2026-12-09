@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome layer for Android 13+ themed icons (system tints it).
+     Alpha keeps the distant layer lighter so the depth survives. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#73FFFFFF"
+        android:pathData="M16,122V51.8A1.8,1.8 0 0 1 17.8,50H35.2A1.8,1.8 0 0 1 37,51.8V122Z M41,122V34.8A1.8,1.8 0 0 1 42.8,33H60.2A1.8,1.8 0 0 1 62,34.8V122Z M66,122V55.8A1.8,1.8 0 0 1 67.8,54H87.2A1.8,1.8 0 0 1 89,55.8V122Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M23,122V59.8A1.8,1.8 0 0 1 24.8,58H39.2A1.8,1.8 0 0 1 41,59.8V122Z M46,122V23.8A1.8,1.8 0 0 1 47.8,22H62.2A1.8,1.8 0 0 1 64,23.8V122Z M71,122V47.8A1.8,1.8 0 0 1 72.8,46H86.2A1.8,1.8 0 0 1 88,47.8V122Z" />
+</vector>

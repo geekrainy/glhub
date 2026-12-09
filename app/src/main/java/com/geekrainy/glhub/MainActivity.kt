@@ -7,16 +7,26 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -25,15 +35,20 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +60,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.geekrainy.glhub.data.ReleaseInfo
 import com.geekrainy.glhub.data.ThemePrefs
 import com.geekrainy.glhub.ui.ForumIndexScreen
 import com.geekrainy.glhub.ui.ForumScreen
@@ -53,6 +69,7 @@ import com.geekrainy.glhub.ui.LoginScreen
 import com.geekrainy.glhub.ui.ProfileScreen
 import com.geekrainy.glhub.ui.SubsScreen
 import com.geekrainy.glhub.ui.ThreadScreen
+import com.geekrainy.glhub.ui.openUrl
 import com.geekrainy.glhub.ui.rememberRepo
 
 class MainActivity : ComponentActivity() {
@@ -95,6 +112,12 @@ private fun AppRoot() {
     val route = entry?.destination?.route
     val routeFid = entry?.arguments?.getInt("fid")
 
+    val update by repo.update.collectAsState()
+    val ctx = LocalContext.current
+    var updateDialog by remember { mutableStateOf(false) }
+    // 同一个版本在本次运行里只自动弹一次
+    var autoShownFor by remember { mutableStateOf<String?>(null) }
+
     // 底栏 = 论坛 + 已固定板块 + 收藏 + 我的
     val pinnedForums = pinnedIds.mapNotNull { id -> subs.forums.firstOrNull { it.fid == id } }
     val tabs = buildList {
@@ -114,10 +137,20 @@ private fun AppRoot() {
     fun isSelected(tab: Tab): Boolean =
         if (tab.fid != null) route == "pin/{fid}" && routeFid == tab.fid else route == tab.route
 
-    // 启动时校验一次登录态，Cookie 过期就自动变成未登录
+    // 启动时校验一次登录态，Cookie 过期就自动变成未登录；顺带静默检查更新
     LaunchedEffect(Unit) {
         if (repo.login.value != null) {
             repo.setLogin(runCatching { repo.api.checkLogin() }.getOrNull())
+        }
+        repo.checkUpdate()
+    }
+
+    // 发现新版本就弹窗（自动检查与手动检查共用）
+    LaunchedEffect(update) {
+        val found = update as? UpdateState.Found ?: return@LaunchedEffect
+        if (autoShownFor != found.info.version) {
+            autoShownFor = found.info.version
+            updateDialog = true
         }
     }
 
@@ -191,6 +224,7 @@ private fun AppRoot() {
                     onLogin = { nav.navigate("login") },
                     onOpenThread = { tid -> nav.navigate("thread/$tid") },
                     onOpenPinnedForum = { fid -> nav.goTab("pin/$fid") },
+                    onCheckUpdate = { repo.checkUpdate(force = true) },
                 )
             }
             // 固定到底栏的板块：直接作为一级页面，没有返回箭头
@@ -237,6 +271,92 @@ private fun AppRoot() {
             }
         }
     }
+
+    val foundInfo = (update as? UpdateState.Found)?.info
+    if (updateDialog && foundInfo != null) {
+        UpdateDialog(
+            info = foundInfo,
+            onDownload = {
+                updateDialog = false
+                ctx.openUrl(foundInfo.apkUrl ?: foundInfo.pageUrl)
+            },
+            onLater = { updateDialog = false },
+            onIgnore = {
+                repo.ignoreUpdate(foundInfo.version)
+                updateDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun UpdateDialog(
+    info: ReleaseInfo,
+    onDownload: () -> Unit,
+    onLater: () -> Unit,
+    onIgnore: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onLater,
+        icon = { Icon(Icons.Outlined.NewReleases, contentDescription = null) },
+        title = {
+            Column {
+                Text("发现新版本 ${info.version}", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                if (info.title.isNotBlank() && info.title != info.tag) {
+                    Text(
+                        info.title,
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    if (info.notes.isBlank()) "本次更新包含若干改进与修复。" else info.shortNotes(),
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+                if (info.apkSize > 0) {
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        "安装包 ${formatSize(info.apkSize)}",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    "将打开浏览器下载 APK，下载后覆盖安装即可，登录态与收藏不会丢失。",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDownload) { Text("去下载") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onIgnore) { Text("忽略此版本", fontSize = 12.sp) }
+                TextButton(onClick = onLater) { Text("稍后", fontSize = 12.sp) }
+            }
+        },
+    )
+}
+
+private fun formatSize(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
+    bytes >= 1024 -> String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
 }
 
 private fun NavHostController.goTab(route: String) {

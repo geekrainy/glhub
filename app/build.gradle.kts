@@ -19,9 +19,16 @@ android {
     defaultConfig {
         applicationId = "com.geekrainy.glhub"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 3
-        versionName = "1.2.0"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "1.3.0"
+
+        // 更新检测的 Release 接口（fork 后改成自己的仓库即可）
+        buildConfigField(
+            "String",
+            "RELEASE_API",
+            "\"https://api.github.com/repos/geekrainy/glhub/releases/latest\""
+        )
     }
 
     signingConfigs {
@@ -52,6 +59,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES")

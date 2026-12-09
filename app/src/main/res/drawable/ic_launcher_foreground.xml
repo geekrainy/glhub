@@ -1,39 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon foreground: 108dp canvas, skyline grounded off the bottom edge.
+     Distant layer at 45% so launcher masks crop a horizon, foreground at full
+     opacity with a top-lit vertical gradient. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#0E2A44"
-        android:pathData="M0,0h108v108h-108z" />
-    <!-- 侧楼 -->
+        android:fillColor="#72FFFDF7"
+        android:pathData="M16,122V51.8A1.8,1.8 0 0 1 17.8,50H35.2A1.8,1.8 0 0 1 37,51.8V122Z M41,122V34.8A1.8,1.8 0 0 1 42.8,33H60.2A1.8,1.8 0 0 1 62,34.8V122Z M66,122V55.8A1.8,1.8 0 0 1 67.8,54H87.2A1.8,1.8 0 0 1 89,55.8V122Z" />
     <path
-        android:fillColor="#CFE0EE"
-        android:pathData="M20,46h18v44h-18z" />
-    <path
-        android:fillColor="#9FC0D8"
-        android:pathData="M72,54h16v36h-16z" />
-    <!-- 主楼 -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M42,24h24v66h-24z" />
-    <!-- 楼顶金饰 -->
-    <path
-        android:fillColor="#E3B75E"
-        android:pathData="M42,24h24v6h-24z" />
-    <path
-        android:fillColor="#E3B75E"
-        android:pathData="M52,14h4v10h-4z" />
-    <!-- 窗格 -->
-    <path
-        android:fillColor="#0E2A44"
-        android:pathData="M46,38h4v4h-4z M54,38h4v4h-4z M46,48h4v4h-4z M54,48h4v4h-4z M46,58h4v4h-4z M54,58h4v4h-4z M46,68h4v4h-4z M54,68h4v4h-4z" />
-    <path
-        android:fillColor="#8FAFC7"
-        android:pathData="M24,54h10v3h-10z M24,62h10v3h-10z M24,70h10v3h-10z M76,62h8v3h-8z M76,70h8v3h-8z" />
-    <!-- 地平线 -->
-    <path
-        android:fillColor="#E3B75E"
-        android:pathData="M14,92h80v3h-80z" />
+        android:pathData="M23,122V59.8A1.8,1.8 0 0 1 24.8,58H39.2A1.8,1.8 0 0 1 41,59.8V122Z M46,122V23.8A1.8,1.8 0 0 1 47.8,22H62.2A1.8,1.8 0 0 1 64,23.8V122Z M71,122V47.8A1.8,1.8 0 0 1 72.8,46H86.2A1.8,1.8 0 0 1 88,47.8V122Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="14"
+                android:endX="0"
+                android:endY="114"
+                android:startColor="#FFFFFDF7"
+                android:endColor="#FFEADAC4" />
+        </aapt:attr>
+    </path>
 </vector>

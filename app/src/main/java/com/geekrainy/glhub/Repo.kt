@@ -6,14 +6,39 @@ import com.geekrainy.glhub.data.Forum
 import com.geekrainy.glhub.data.ForumApi
 import com.geekrainy.glhub.data.Http
 import com.geekrainy.glhub.data.LoginState
+import com.geekrainy.glhub.data.ReleaseApi
+import com.geekrainy.glhub.data.ReleaseInfo
+import com.geekrainy.glhub.data.ReleaseResult
 import com.geekrainy.glhub.data.Store
 import com.geekrainy.glhub.data.ThreadItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** 更新检测的界面状态 */
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object Latest : UpdateState
+
+    /** 仓库还没有发布任何 Release */
+    data object NoRelease : UpdateState
+
+    /** 这个版本用户已经主动忽略 */
+    data object Ignored : UpdateState
+    data class Found(val info: ReleaseInfo) : UpdateState
+    data class Failed(val message: String) : UpdateState
+}
 
 /** 全局数据中心：网络、账号态、收藏与历史 */
 class Repo(context: Context) {
+
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val store = Store(context)
     val http = Http(CookieStore(context))
@@ -72,5 +97,66 @@ class Repo(context: Context) {
     fun logout() {
         api.logout()
         _login.value = null
+    }
+
+    // ---------------- 更新检测 ----------------
+
+    private val _update = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val update: StateFlow<UpdateState> = _update.asStateFlow()
+
+    /** 当前安装版本，取不到就退化成 0 */
+    val versionName: String by lazy {
+        runCatching {
+            @Suppress("DEPRECATION")
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { BuildConfig.VERSION_NAME }
+    }
+
+    /**
+     * 检查更新。[force] = false 时受「自动检查」开关和 6 小时节流限制，
+     * 用于启动时的静默检测；「我的」页手动点按走 [force] = true。
+     */
+    fun checkUpdate(force: Boolean = false) {
+        if (_update.value is UpdateState.Checking) return
+        if (!force) {
+            if (!store.autoUpdateCheck) return
+            val elapsed = System.currentTimeMillis() - store.lastUpdateCheck
+            if (elapsed in 0 until CHECK_INTERVAL_MS) return
+        }
+        _update.value = UpdateState.Checking
+        scope.launch {
+            val result = ReleaseApi.latest(BuildConfig.RELEASE_API)
+            store.lastUpdateCheck = System.currentTimeMillis()
+            _update.value = when (result) {
+                is ReleaseResult.NoRelease -> UpdateState.NoRelease
+                is ReleaseResult.Failed -> UpdateState.Failed(result.message)
+                is ReleaseResult.Ok -> {
+                    val info = result.info
+                    when {
+                        !ReleaseApi.isNewer(info.version, versionName) -> UpdateState.Latest
+                        store.ignoredVersion == info.version -> UpdateState.Ignored
+                        else -> UpdateState.Found(info)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 忽略某个版本：本机不再提示，直到出现更新的版本 */
+    fun ignoreUpdate(version: String) {
+        store.ignoredVersion = version
+        val cur = _update.value
+        if (cur is UpdateState.Found && cur.info.version == version) _update.value = UpdateState.Ignored
+    }
+
+    fun setAutoUpdateCheck(on: Boolean) {
+        store.autoUpdateCheck = on
+        if (on) checkUpdate(force = true) else if (_update.value is UpdateState.Checking) {
+            _update.value = UpdateState.Idle
+        }
+    }
+
+    private companion object {
+        const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
     }
 }

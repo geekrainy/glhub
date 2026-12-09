@@ -149,4 +149,28 @@ class Store(context: Context) {
     }
 
     fun clearHistory() = prefs.edit().remove("history").apply()
+
+    // ---- 更新检测 ----
+
+    /** 启动时自动检查更新 */
+    var autoUpdateCheck: Boolean
+        get() = prefs.getBoolean("auto_update", true)
+        set(v) {
+            prefs.edit().putBoolean("auto_update", v).apply()
+        }
+
+    /** 用户主动忽略的版本号，不再提示 */
+    var ignoredVersion: String?
+        get() = prefs.getString("ignored_version", null)
+        set(v) {
+            prefs.edit().apply { if (v.isNullOrBlank()) remove("ignored_version") else putString("ignored_version", v) }
+                .apply()
+        }
+
+    /** 上次检查更新的时间戳（毫秒），用来做节流 */
+    var lastUpdateCheck: Long
+        get() = prefs.getLong("last_update_check", 0L)
+        set(v) {
+            prefs.edit().putLong("last_update_check", v).apply()
+        }
 }
