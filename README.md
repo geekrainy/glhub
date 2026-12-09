@@ -28,7 +28,8 @@
 | 订阅与收藏 | 板块订阅、帖子收藏（本地即时生效，离线可看），登录状态下自动尝试同步到论坛账号的收藏夹 |
 | 底栏固定板块 | 订阅的板块可「固定到底栏」（最多 3 个），直接在底栏多出一个入口，进去就是该板块的帖子列表 |
 | 深色模式 | 三档：跟随系统 / 浅色 / 深色，跟随系统时随系统切换实时生效 |
-| 我的 | 账号信息、底栏板块管理、最近浏览记录、主题选择、在浏览器打开论坛 |
+| 更新检测 | 从 GitHub Releases 读取最新版本，启动静默检查（6 小时节流，可关）+ 手动检查；发现新版弹窗展示更新说明并可跳转下载，支持忽略该版本 |
+| 我的 | 账号信息、底栏板块管理、最近浏览记录、主题选择、检查更新、在浏览器打开论坛 |
 
 ## 截图
 
@@ -49,13 +50,14 @@
 从 [Releases](https://github.com/geekrainy/glhub/releases) 下载 APK，或自行构建后安装：
 
 ```bash
-adb install -r glhub-1.2.0.apk
+adb install -r glhub-1.3.0.apk
 ```
 
 - 最低系统：Android 7.0（API 24）
-- 目标系统：Android 14（API 34）
+- 目标系统：Android 16（API 36，Google Play 从 2026-08-31 起要求的最低目标 API）
 - 包名：`com.geekrainy.glhub`
 - 体积约 12 MB，无原生 so 库
+- 应用图标素材（商店用 512 / 1024 PNG）见 [`artwork/`](artwork/)
 
 ## 构建
 
@@ -68,7 +70,7 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 # 2. 编译（仓库已带 Gradle Wrapper 8.13）
 ./gradlew assembleDebug        # 输出 app/build/outputs/apk/debug/
 ./gradlew assembleRelease      # 输出 app/build/outputs/apk/release/
-./gradlew testDebugUnitTest    # 解析层单元测试（用真实页面样本，7 个用例）
+./gradlew testDebugUnitTest    # 单元测试（解析 7 个 + 版本比较 5 个，用真实页面样本与纯逻辑）
 ```
 
 release 签名读取根目录的 `keystore.properties`（该文件与 `.jks` 均不入库，需自备）：
@@ -91,6 +93,8 @@ keyPassword=...
 | push 到 `main` / 任意 PR | 跑解析层单元测试 → 构建 → 上传 `glhub-apk` artifact（保留 30 天） |
 | 手动 `workflow_dispatch` | 同上，可在 Actions 页面点按钮触发 |
 | 推送 `v*` 标签 | 构建 → 自动创建 GitHub Release，附带 APK、`.sha256` 与从 `CHANGELOG.md` 提取的发布说明 |
+
+> 发版后客户端即可在「我的 → 检查更新」里发现该版本：更新检测读的正是本仓库的 `releases/latest`。
 
 签名走仓库 Secrets（未配置时自动降级为 debug 未签名包，且**不会**发布 Release）：
 
@@ -126,6 +130,7 @@ app/src/main/java/com/geekrainy/glhub/
 │   ├── ForumApi.kt     业务接口：板块、帖子、登录、回帖、收藏
 │   ├── Store.kt        登录信息、订阅、浏览历史、每板块浏览设定、底栏固定（SharedPreferences + JSON）
 │   ├── ThemePrefs.kt   深色模式三档偏好
+│   ├── Update.kt       更新检测：拉取 Release、解析版本与 APK 资产、语义化版本比较
 │   └── Models.kt       数据模型（含 SortMode / ThreadType / ForumFilter）
 ├── ui/                 各页面（Compose + Material 3）
 └── vm/                 ViewModel（加载/分页/筛选/回帖/登录状态）
@@ -141,6 +146,7 @@ app/src/main/java/com/geekrainy/glhub/
 - **编码**：站点 `Content-Type` 声明 UTF-8，但模板 `meta` 里写的是 GBK，客户端以响应头为准并做多编码尝试与替换字符检测。
 - **图片**：附件与头像有防盗链/需登录，Coil 复用同一 OkHttp 实例，自动携带 Cookie 与 `Referer: https://gaoloumi.cc/`。
 - **底栏固定**：使用单一参数化路由 `pin/{fid}` + `navArgument`。若按板块动态注册 `composable("pin/$fid")`，导航图会在固定瞬间重建并把页面弹回首页。
+- **更新检测**：GET `https://api.github.com/repos/geekrainy/glhub/releases/latest`（带 `User-Agent`，否则 403），取 `tag_name` 与 `assets[].browser_download_url`；版本号去掉 `v` 前缀后按数字段比较，预发布与构建元数据后缀不参与比较。接口返回 404 表示还没有 Release，在界面上显示「仓库暂无发布版本」而不是报错。地址可通过 `RELEASE_API` 编译期常量替换。
 
 ## 已知限制
 
