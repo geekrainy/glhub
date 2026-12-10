@@ -99,10 +99,12 @@ jobs:
           }
 
           set +e
-          npx --yes wrangler@4 deploy 2>&1 | tee /tmp/wrangler.log
+          NO_COLOR=1 FORCE_COLOR=0 npx --yes wrangler@4 deploy 2>&1 | tee /tmp/wrangler.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            err=$(grep -i -m1 -E "error|✘|Authentication|not found|permission|Missing" /tmp/wrangler.log | cut -c1-120)
+            # 去掉 ANSI 颜色码再取错误行，否则描述里全是转义字符
+            err=$(sed -r 's/\x1B\[[0-9;]*[mK]//g' /tmp/wrangler.log \
+              | grep -i -m1 -E "error|✘|authentication|not found|permission|missing" | cut -c1-120)
             [ -z "$err" ] && err="wrangler deploy 退出码 $rc"
             report "部署失败: $err" failure
             exit "$rc"
