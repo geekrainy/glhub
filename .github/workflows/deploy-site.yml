@@ -9,6 +9,7 @@ on:
       - 'site/**'
       - 'scripts/gen-update-json.mjs'
       - '.github/workflows/deploy-site.yml'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
     inputs:
       tag:
