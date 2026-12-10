@@ -286,20 +286,24 @@ object Parser {
             }
         }
 
+        // 正文图片：Discuz 会给每张图包一层 <a href="大图">，所以图片可能出现在 a 里面，
+        // 抽成一个函数，walk 和 anchor 两条路径共用同一套取址 + 图标过滤规则。
+        fun emitImage(el: Element) {
+            flush()
+            val raw = listOf("zoomfile", "file", "data-src", "src2", "src")
+                .map { el.attr(it) }
+                .firstOrNull { it.isNotBlank() }
+            val url = abs(base, raw)
+            if (url != null && !isIcon(url)) segs += Seg.Image(url)
+        }
+
         fun walk(el: Element) {
             for (node in el.childNodes()) {
                 when {
                     node is org.jsoup.nodes.TextNode -> buf.append(node.text())
                     node is Element -> when {
                         node.tagName() == "br" -> buf.append('\n')
-                        node.tagName() == "img" -> {
-                            flush()
-                            val raw = listOf("zoomfile", "file", "data-src", "src2", "src")
-                                .map { node.attr(it) }
-                                .firstOrNull { it.isNotBlank() }
-                            val url = abs(base, raw)
-                            if (url != null && !isIcon(url)) segs += Seg.Image(url)
-                        }
+                        node.tagName() == "img" -> emitImage(node)
                         node.tagName() == "a" -> {
                             val raw = node.attr("href").trim()
                             val openable = raw.isNotBlank() &&
@@ -308,12 +312,41 @@ object Parser {
                                 !raw.startsWith("mailto:", ignoreCase = true) &&
                                 !raw.startsWith("tel:", ignoreCase = true)
                             val href = if (openable) abs(base, raw) else null
-                            if (href != null && href.startsWith("http", ignoreCase = true)) {
+                            val link = href?.takeIf { it.startsWith("http", ignoreCase = true) }
+                            if (node.selectFirst("img") != null) {
+                                // 链接里带图：图必须继续按图片渲染（骨架屏、点开缩放、失败重试都靠这个），
+                                // 不能因为 a 的存在就变成一条「以地址为文字」的链接。
+                                // 链接里如果还有文字，文字仍单独出一个可点片段。
                                 flush()
-                                val label = linkLabel(node.clone().apply { select("img").remove() }.text())
+                                val pending = StringBuilder()
+                                fun flushPending() {
+                                    val label = linkLabel(pending.toString())
+                                    pending.clear()
+                                    if (label.isBlank()) return
+                                    if (link != null) segs += Seg.Link(label, link, parseThreadLink(link))
+                                    else { buf.append(label); flush() }
+                                }
+                                for (child in node.childNodes()) {
+                                    when {
+                                        child is org.jsoup.nodes.TextNode -> pending.append(child.text())
+                                        child is Element && child.tagName() == "img" -> {
+                                            flushPending()
+                                            emitImage(child)
+                                        }
+                                        child is Element && child.tagName() == "br" -> pending.append('\n')
+                                        child is Element -> {
+                                            flushPending()
+                                            walk(child)
+                                        }
+                                    }
+                                }
+                                flushPending()
+                            } else if (link != null) {
+                                flush()
+                                val label = linkLabel(node.text())
                                     .ifBlank { node.attr("title").trim() }
-                                    .ifBlank { href }
-                                segs += Seg.Link(label, href, parseThreadLink(href))
+                                    .ifBlank { link }
+                                segs += Seg.Link(label, link, parseThreadLink(link))
                             } else {
                                 // 锚点、js 伪协议之类的就当普通文字，别丢内容
                                 walk(node)

@@ -221,6 +221,34 @@ class ParserTest {
     }
 
     @Test
+    fun `图片被链接包住时仍按图片渲染`() {
+        val html = """
+            <html><body>
+            <div class="plc cl" id="pid2001">
+              <div class="display">
+                <ul class="authi"><li><b><a href="home.php?mod=space&amp;uid=1">网友B</a></b></li></ul>
+                <div class="message">
+                  看图前 <a href="https://gaoloumi.cc/forum.php?mod=attachment&amp;aid=abc" target="_blank">
+                  <img src="https://gaoloumi.cc/data/attachment/thumb.jpg" zoomfile="https://gaoloumi.cc/data/attachment/big.jpg" /></a>
+                  看图后
+                </div>
+              </div>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val d = Parser.threadDetail(Jsoup.parse(html, "https://gaoloumi.cc/"), 1)
+        val segs = d.posts.first().segments
+        println("segs=$segs")
+
+        val images = segs.filterIsInstance<Seg.Image>()
+        assertEquals("图片只出一次", 1, images.size)
+        assertEquals("优先用 zoomfile 大图", "https://gaoloumi.cc/data/attachment/big.jpg", images.first().url)
+        assertTrue("图片不能被当成链接", segs.filterIsInstance<Seg.Link>().isEmpty())
+        assertTrue("图片前后文字保留", segs.filterIsInstance<Seg.Text>().any { it.text.contains("看图前") })
+        assertTrue("图片前后文字保留", segs.filterIsInstance<Seg.Text>().any { it.text.contains("看图后") })
+    }
+
+    @Test
     fun `只有本站帖子地址才被识别为内部导航`() {
         assertEquals(
             ThreadLinkTarget(123, 2),
