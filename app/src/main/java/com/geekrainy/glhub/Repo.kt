@@ -46,19 +46,23 @@ class Repo(context: Context) {
     val api = ForumApi(http, store)
 
     /**
-     * 列表里看到的「置顶 / 精华」角标，按 tid 记一份。
+     * 列表里看到的「置顶 / 精华」角标和帖子作者，按 tid 记一份。
      *
      * 帖子详情页的 HTML 并不带这些标记（这个站把「精华」直接写进了标题文字里），
-     * 所以从列表点进帖子时把列表上的角标顺手记下来，详情头部才有东西可显示；
+     * 倒序浏览时首屏又是最后一页、拿不到楼主那一层——两处都靠列表上顺手记的这份兜底。
      * 只放内存，列表刷新时覆盖，退出应用就没了——本来也只是个显示用的提示。
      */
-    private val threadBadges = java.util.concurrent.ConcurrentHashMap<Long, List<String>>()
+    private class ThreadHint(val badges: List<String>, val author: String?)
+    private val threadHints = java.util.concurrent.ConcurrentHashMap<Long, ThreadHint>()
 
     fun rememberBadges(items: List<ThreadItem>) {
-        items.forEach { if (it.badges.isNotEmpty()) threadBadges[it.tid] = it.badges }
+        items.forEach { threadHints[it.tid] = ThreadHint(it.badges, it.author) }
     }
 
-    fun badgesOf(tid: Long): List<String> = threadBadges[tid].orEmpty()
+    fun badgesOf(tid: Long): List<String> = threadHints[tid]?.badges.orEmpty()
+
+    /** 列表里看到的作者（就是楼主）；详情页拿不到时用它顶上，避免头部空着或显示错人 */
+    fun authorOf(tid: Long): String? = threadHints[tid]?.author?.takeIf { it.isNotBlank() }
 
     private val _login = MutableStateFlow(store.login)
     val login: StateFlow<LoginState?> = _login.asStateFlow()

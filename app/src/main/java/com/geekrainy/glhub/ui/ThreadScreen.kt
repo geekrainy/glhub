@@ -232,6 +232,7 @@ fun ThreadScreen(
                     // 楼层在它下面滚动；页码胶囊与列表滚动联动（见上面的 snapshotFlow）
                     ThreadHeader(
                         detail = detail,
+                        opAuthor = vm.opAuthor,
                         page = vm.page,
                         totalPages = vm.totalPages,
                         desc = desc,
@@ -380,6 +381,7 @@ fun ThreadScreen(
 @Composable
 private fun ThreadHeader(
     detail: com.geekrainy.glhub.data.ThreadDetail,
+    opAuthor: String?,
     page: Int,
     totalPages: Int,
     desc: Boolean,
@@ -404,25 +406,15 @@ private fun ThreadHeader(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(8.dp))
-        // 元信息行：和板块列表用的是同一个组件——作者名主色、浏览/回复换成小图标、右侧跟角标。
-        // 楼主就是本页第一层楼的作者；正文里的链接从这里进入时拿不到角标，解析到就显示。
+        // 元信息行：和板块列表用的是同一个组件——置顶/精华小角标 → 作者 → 浏览 → 回复 → +N。
+        // 作者取 ViewModel 里认定的楼主（倒序时首条不是楼主，不能直接用 posts.first）。
         ThreadMetaLine(
-            author = detail.posts.firstOrNull()?.author?.takeIf { it.isNotBlank() },
+            author = opAuthor,
             views = detail.views,
             replies = detail.replies ?: "0",
             badges = detail.badges,
-        ) {
-            if (newReplies > 0) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "新回复 $newReplies 条",
-                    fontSize = GlhubText.meta,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
+            newCount = newReplies,
+        )
         Spacer(Modifier.height(6.dp))
         // 第二行：排序在左、分页器在右；翻页按钮放大到 34dp，手指点击更稳。
         Row(verticalAlignment = Alignment.CenterVertically) {

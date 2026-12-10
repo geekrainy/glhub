@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -301,9 +302,12 @@ fun ForumScreen(
                         }
                     }
                     items(vm.threads, key = { it.tid }, contentType = { "thread" }) { item ->
+                        val seen = visited[item.tid]
+                        val now = item.replies?.toIntOrNull()
                         ThreadCard(
                             item = item,
-                            visited = visited.seenWithoutNewReplies(item.tid, item.replies),
+                            read = visited.seenWithoutNewReplies(item.tid, item.replies),
+                            newCount = if (seen != null && now != null) (now - seen).coerceAtLeast(0) else 0,
                             onClick = { onOpenThread(item.tid) }
                         )
                     }
@@ -567,12 +571,16 @@ private fun CategoryChip(text: String, selected: Boolean, onClick: () -> Unit, c
 /**
  * 帖子列表卡片。
  *
- * [visited] 为 true 表示看过且之后没有新回复：标题与预览降一档对比度，并打一个「已读」角标。
- * 有人新回复后回复数会超过记录值，[visited] 变回 false，卡片恢复成未读样式。
+ * [read] 为 true 表示看过且之后没有新回复：整张卡片压一档透明度，不再打「已读」角标——
+ * 眼睛扫列表时靠「暗一点」就够分辨，多一个标签反而更吵。
+ * 有人新回复后回复数超过记录值，[newCount] > 0，卡片恢复满透明度并在回复数后显示高亮的 `+N`。
  */
 @Composable
-private fun ThreadCard(item: ThreadItem, visited: Boolean, onClick: () -> Unit) {
-    GlhubCard(onClick = onClick) {
+private fun ThreadCard(item: ThreadItem, read: Boolean, newCount: Int, onClick: () -> Unit) {
+    GlhubCard(
+        modifier = Modifier.graphicsLayer { alpha = if (read) 0.6f else 1f },
+        onClick = onClick,
+    ) {
         Text(
             item.title,
             fontSize = GlhubText.title,
@@ -580,8 +588,7 @@ private fun ThreadCard(item: ThreadItem, visited: Boolean, onClick: () -> Unit) 
             lineHeight = 22.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            color = if (visited) MaterialTheme.colorScheme.onSurfaceVariant
-            else MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface
         )
         if (!item.preview.isNullOrBlank()) {
             Spacer(Modifier.height(5.dp))
@@ -589,19 +596,19 @@ private fun ThreadCard(item: ThreadItem, visited: Boolean, onClick: () -> Unit) 
                 item.preview,
                 fontSize = GlhubText.secondary,
                 lineHeight = 19.sp,
-                color = if (visited) metaColor() else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
         Spacer(Modifier.height(8.dp))
-        // 元信息行：作者 · 浏览 · 回复，置顶 / 精华 / 已读 角标跟在右侧同一行。
-        // 角标原先单独占一行压在标题上方，把标题往下顶还容易和预览挤在一起，现在收进这一行。
+        // 元信息行：置顶 / 精华 小角标 → 作者 → 浏览 → 回复（有新人回复时后面跟高亮的 +N）
         ThreadMetaLine(
             author = item.author?.takeIf { it.isNotBlank() },
             views = item.views,
             replies = item.replies ?: "0",
-            badges = item.badges + if (visited) listOf("已读") else emptyList(),
+            badges = item.badges,
+            newCount = newCount,
         )
     }
 }

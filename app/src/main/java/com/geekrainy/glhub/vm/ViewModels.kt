@@ -344,6 +344,14 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     var loaded by mutableStateOf(false); private set
     /** 进入帖子时相对上次访问的新回复数；0 表示没有新回复或首次访问 */
     var newReplies by mutableStateOf(0); private set
+    /**
+     * 楼主 id。
+     *
+     * 不能直接取 `detail.posts.firstOrNull()`：倒序模式下首屏是最后一页，第一条是最新回复，
+     * 而且首次进入会先按正序拉第 1 页再自动翻到末页，头部作者会从楼主闪成别人。
+     * 所以只认带 `isOp` 标记的那层楼；一次认定后不再改，翻页/切换排序都不会回头覆盖。
+     */
+    var opAuthor by mutableStateOf<String?>(null); private set
     /** 新回复数只在首次加载时算一次，翻页/刷新不重复捕获 */
     private var newRepliesCaptured = false
     private var loadJob: Job? = null
@@ -391,6 +399,9 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
         loadJob = viewModelScope.launch {
             try {
                 val d = repo.api.thread(tid, target)
+                // 楼主：只认 isOp 那一层，取不到再退回列表里记下的作者；已认定过就不再改
+                d.posts.firstOrNull { it.isOp }?.author?.takeIf { it.isNotBlank() }?.let { opAuthor = it }
+                if (opAuthor == null) opAuthor = repo.authorOf(tid)
                 // 帖子页解析不到角标时，用列表里记下的那份顶着，头部才和列表长得一样
                 detail = if (d.badges.isEmpty()) d.copy(badges = repo.badgesOf(tid)) else d
                 totalPages = d.totalPages
@@ -400,7 +411,7 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
                 rebuild()
                 guestLoaded = repo.login.value == null
                 subscribed = repo.isThreadSub(tid)
-                repo.pushHistory(ThreadItem(tid = tid, title = d.title, author = d.posts.firstOrNull()?.author))
+                repo.pushHistory(ThreadItem(tid = tid, title = d.title, author = opAuthor))
                 // 进入帖子这一刻，先算出相对上次访问的新回复数，再更新已读记录。
                 // 只算一次：翻页/刷新会再走这里，但不能把「本次进入的新回复」覆盖成 0。
                 if (!newRepliesCaptured) {

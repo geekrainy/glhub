@@ -378,20 +378,28 @@ fun SectionTitle(text: String, trailing: (@Composable () -> Unit)? = null) {
     }
 }
 
+/**
+ * [dense] 为 true 时用更小的字号和更扁的内边距——「置顶 / 精华」这类穿插在元信息行里的小角标用它，
+ * 免得把一行文字的高度撑起来。
+ */
 @Composable
-fun Tag(text: String, color: Color, filled: Boolean = false) {
+fun Tag(text: String, color: Color, filled: Boolean = false, dense: Boolean = false) {
     val bg = if (filled) color else color.copy(alpha = 0.12f)
     val fg = if (filled) Color.White else color
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .clip(RoundedCornerShape(if (dense) 4.dp else 5.dp))
             .background(bg)
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .padding(
+                horizontal = if (dense) 4.dp else 6.dp,
+                vertical = if (dense) 0.dp else 2.dp
+            )
     ) {
         Text(
             text,
             color = fg,
-            fontSize = GlhubText.tag,
+            fontSize = if (dense) 10.sp else GlhubText.tag,
+            lineHeight = if (dense) 12.sp else 15.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false
@@ -418,10 +426,10 @@ private fun MetaCount(icon: ImageVector, count: String) {
 }
 
 /**
- * 帖子元信息行：作者 · 浏览 · 回复，右侧跟「置顶 / 精华 / 已读」角标。
+ * 帖子元信息行：「置顶 / 精华」小角标 → 作者 → 浏览 → 回复 → `+N`（本次进入后的新回复）。
  *
  * 板块列表和帖子详情头部共用这一个实现——两处样式必须完全一致，
- * 所以作者名的主色调、圆点分隔、图标大小、角标位置都在这里收口。
+ * 所以角标位置、作者名主色调、圆点分隔、图标大小都在这里收口。
  */
 @Composable
 fun ThreadMetaLine(
@@ -430,10 +438,20 @@ fun ThreadMetaLine(
     replies: String?,
     modifier: Modifier = Modifier,
     badges: List<String> = emptyList(),
-    trailing: @Composable RowScope.() -> Unit = {},
+    newCount: Int = 0,
 ) {
     val tint = metaColor()
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        // 角标放在作者前面：先看到「这是置顶/精华」，再看是谁发的
+        if (badges.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                badges.forEach { Tag(it, badgeTint(it), dense = true) }
+            }
+            Spacer(Modifier.width(5.dp))
+        }
         if (!author.isNullOrBlank()) {
             Text(
                 author,
@@ -456,14 +474,18 @@ fun ThreadMetaLine(
                 MetaCount(Icons.AutoMirrored.Outlined.Chat, replies ?: "0")
             }
         }
-        if (badges.isNotEmpty()) Spacer(Modifier.width(6.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            badges.forEach { Tag(it, badgeTint(it)) }
+        // 新回复只给一个高亮的 +N，不复述「新回复 N 条」那串字
+        if (newCount > 0) {
+            Spacer(Modifier.width(3.dp))
+            Text(
+                "+$newCount",
+                fontSize = GlhubText.meta,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
-        trailing()
     }
 }
 
