@@ -59,30 +59,43 @@ jobs:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # 诊断结果同时写到 commit status，这样在只有读权限的地方也能看到原因
+          report() {
+            echo "$1"
+            curl -s -o /dev/null -X POST \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+              -d "{\"state\":\"$2\",\"context\":\"cloudflare-config\",\"description\":\"${1:0:130}\"}" || true
+          }
+
           echo "token: ${#CF_TOKEN} 字符 | account: ${#CF_ACCOUNT} 字符 | project: ${#CF_PROJECT} 字符 (${CF_PROJECT})"
           missing=""
-          [ -z "$CF_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN(secret)"
-          [ -z "$CF_ACCOUNT" ] && missing="$missing CLOUDFLARE_ACCOUNT_ID(secret)"
-          [ -z "$CF_PROJECT" ] && missing="$missing CLOUDFLARE_PAGES_PROJECT(variable)"
+          [ -z "$CF_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -z "$CF_ACCOUNT" ] && missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          [ -z "$CF_PROJECT" ] && missing="$missing CLOUDFLARE_PAGES_PROJECT"
           if [ -n "$missing" ]; then
-            echo "::error title=Cloudflare 配置缺失::缺少:$missing"
+            report "缺少配置:$missing" failure
             exit 1
           fi
 
           verify=$(curl -sS "https://api.cloudflare.com/client/v4/user/tokens/verify" \
             -H "Authorization: Bearer ${CF_TOKEN}")
           if ! echo "$verify" | jq -e '.success == true' > /dev/null; then
-            reason=$(echo "$verify" | jq -c '.errors // .' | head -c 400)
-            echo "::error title=Cloudflare Token 无效::${reason}"
+            report "Token 校验失败: $(echo "$verify" | jq -c '.errors // .' | head -c 120)" failure
             exit 1
           fi
-          echo "token 校验通过"
 
-          echo "账户下的 Pages 项目："
-          curl -sS "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects" \
-            -H "Authorization: Bearer ${CF_TOKEN}" \
-            | jq -r '.result[]?.name // empty' | sed 's/^/  - /'
+          # 项目名是否存在于该账户下
+          names=$(curl -sS "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects" \
+            -H "Authorization: Bearer ${CF_TOKEN}" | jq -r '[.result[]?.name] | join(",")')
+          if ! echo ",$names," | grep -q ",${CF_PROJECT},"; then
+            report "项目 ${CF_PROJECT} 不在该账户下，现有:[${names}]" failure
+            exit 1
+          fi
+          report "配置校验通过（项目 ${CF_PROJECT}）" success
 
       # 用官方 wrangler 部署：它自己处理上传令牌与文件清单，比手写 multipart 稳
       - name: wrangler pages deploy
