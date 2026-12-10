@@ -17,6 +17,8 @@ on:
 
 permissions:
   contents: read
+  statuses: write
+  deployments: write
 
 concurrency:
   group: deploy-site
@@ -33,7 +35,7 @@ jobs:
 
       - name: 生成官网更新清单
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
           # 指定了 tag 就用它重新生成，否则沿用仓库里的 update.json
@@ -54,21 +56,37 @@ jobs:
             | head -1 | xargs -r curl -fsSL -o site/SHA256SUMS.txt
           ls -la site
 
+      - name: 检查 Cloudflare 配置是否就位
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+        run: |
+          echo "CLOUDFLARE_API_TOKEN 长度: ${#CF_TOKEN}"
+          echo "CLOUDFLARE_ACCOUNT_ID 长度: ${#CF_ACCOUNT}"
+          echo "CLOUDFLARE_PAGES_PROJECT: '${CF_PROJECT}'"
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ] || [ -z "$CF_PROJECT" ]; then
+            echo "::error title=Cloudflare 配置缺失::检查 secrets(CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID) 与 variables(CLOUDFLARE_PAGES_PROJECT)"
+            exit 1
+          fi
+
       - name: 部署到 Cloudflare Pages
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # 诊断结果同时写到 commit status，这样在只有读权限的地方也能看到原因
           report() {
             echo "$1"
+            body=$(printf '{"state":"%s","context":"cloudflare-config","description":"%s"}' \
+              "$2" "$(echo "$1" | head -c 120 | tr -d '"' | tr '\n' ' ')")
             curl -s -o /dev/null -X POST \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
-              -d "{\"state\":\"$2\",\"context\":\"cloudflare-config\",\"description\":\"${1:0:130}\"}" || true
+              -d "$body" || true
           }
 
           echo "token: ${#CF_TOKEN} 字符 | account: ${#CF_ACCOUNT} 字符 | project: ${#CF_PROJECT} 字符 (${CF_PROJECT})"
