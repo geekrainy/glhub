@@ -219,4 +219,16 @@ class Store(context: Context) {
         set(v) {
             prefs.edit().putLong("last_update_check", v).apply()
         }
+
+    /**
+     * 更新检查走的下载源（[ReleaseSource] 的名字）。
+     * 空表示自动：先官网、失败再回退 GitHub。给国内网络环境留一个手动切换的出口。
+     */
+    var updateSource: String?
+        get() = prefs.getString("update_source", null)
+        set(v) {
+            prefs.edit().apply {
+                if (v.isNullOrBlank()) remove("update_source") else putString("update_source", v)
+            }.apply()
+        }
 }

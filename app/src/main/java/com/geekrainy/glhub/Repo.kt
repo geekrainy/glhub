@@ -10,6 +10,7 @@ import com.geekrainy.glhub.data.LoginState
 import com.geekrainy.glhub.data.ReleaseApi
 import com.geekrainy.glhub.data.ReleaseInfo
 import com.geekrainy.glhub.data.ReleaseResult
+import com.geekrainy.glhub.data.ReleaseSource
 import com.geekrainy.glhub.data.Store
 import com.geekrainy.glhub.data.ThreadItem
 import kotlinx.coroutines.CoroutineScope
@@ -190,7 +191,10 @@ class Repo(context: Context) {
         }
         _update.value = UpdateState.Checking
         scope.launch {
-            val result = ReleaseApi.latest(BuildConfig.RELEASE_API, deviceAbis())
+            // 默认先走 Cloudflare 官网（国内更稳），失败再回退 GitHub Releases
+            val preferred = ReleaseSource.of(store.updateSource)?.let { listOf(it) }
+                ?: ReleaseSource.ORDER
+            val result = ReleaseApi.latestAny(deviceAbis(), preferred)
             store.lastUpdateCheck = System.currentTimeMillis()
             _update.value = when (result) {
                 is ReleaseResult.NoRelease -> UpdateState.NoRelease

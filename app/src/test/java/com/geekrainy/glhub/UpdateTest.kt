@@ -97,6 +97,47 @@ class UpdateTest {
     }
 
     @Test
+    fun parsesSiteManifest() {
+        // 官网（Cloudflare）update.json 的精简结构：assets 用 url 而不是 browser_download_url
+        val json = """
+            {
+              "version": "1.5.3",
+              "tag": "v1.5.3",
+              "name": "glhub v1.5.3",
+              "body": "## 1.5.3 — 2026-12-10\n\n- 修复登录",
+              "published_at": "2026-12-10T07:16:46Z",
+              "page": "https://glhub.pages.dev/",
+              "assets": [
+                {"name": "glhub-1.5.3-arm64-v8a.apk", "url": "https://glhub.pages.dev/releases/glhub-1.5.3-arm64-v8a.apk", "size": 12582912},
+                {"name": "glhub-1.5.3-x86.apk", "url": "https://glhub.pages.dev/releases/glhub-1.5.3-x86.apk", "size": 12582912},
+                {"name": "glhub-1.5.3-x86_64.apk", "url": "https://glhub.pages.dev/releases/glhub-1.5.3-x86_64.apk", "size": 12582912},
+                {"name": "glhub-1.5.3-universal.apk", "url": "https://glhub.pages.dev/releases/glhub-1.5.3-universal.apk", "size": 12582912}
+              ]
+            }
+        """.trimIndent()
+
+        val ok = ReleaseApi.parse(json, listOf("arm64-v8a", "armeabi-v7a"))
+        assertTrue(ok is com.geekrainy.glhub.data.ReleaseResult.Ok)
+        val info = (ok as com.geekrainy.glhub.data.ReleaseResult.Ok).info
+        assertEquals("1.5.3", info.version)
+        assertEquals("https://glhub.pages.dev/", info.pageUrl)
+        assertEquals("arm64 手机应拿到 arm64 包", "glhub-1.5.3-arm64-v8a.apk", info.apkName)
+        assertEquals("https://glhub.pages.dev/releases/glhub-1.5.3-arm64-v8a.apk", info.apkUrl)
+        assertEquals(12582912L, info.apkSize)
+        assertTrue("更新说明要带上", info.notes.contains("修复登录"))
+
+        // x86 设备不能因为文件名里含 "x86" 就命中 x86_64
+        val x86 = ReleaseApi.parse(json, listOf("x86")) as com.geekrainy.glhub.data.ReleaseResult.Ok
+        assertEquals("glhub-1.5.3-x86.apk", x86.info.apkName)
+    }
+
+    @Test
+    fun siteManifestMarkedUnpublishedIsNoRelease() {
+        val json = """{"version":"1.5.3","tag":"v1.5.3","published":false,"assets":[]}"""
+        assertTrue(ReleaseApi.parse(json, listOf("arm64-v8a")) is com.geekrainy.glhub.data.ReleaseResult.NoRelease)
+    }
+
+    @Test
     fun labelsArchForDisplay() {
         assertEquals("arm64-v8a", ReleaseApi.archOf(allApks[0]))
         assertEquals("armeabi-v7a", ReleaseApi.archOf(allApks[1]))

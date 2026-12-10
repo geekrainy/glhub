@@ -2,6 +2,16 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。由于客户端依赖论坛页面结构，解析适配类改动会以次版本号发布。
 
+## 1.5.4 — 2026-12-10
+
+**新增官网，更新检测改走 Cloudflare**
+
+- 新增：**官网**（`site/`，部署在 Cloudflare Pages）。一个单页站点，介绍功能与截图、列出各架构安装包与体积、展示本版更新说明；页面在没有 JS 时也能下载。发版时由 CI 自动部署，内容跟着 Release 走
+- 变更：**应用内「检查更新」优先读官网**的 `update.json`（Cloudflare 托管，国内访问比 GitHub 稳），失败时自动回退 GitHub Releases。两份数据解析同一套逻辑，官网不可用不影响升级提示
+- 变更：更新清单同时支持 GitHub 的 `tag_name` / `browser_download_url` 与官网的 `version` / `url` 两种字段写法，并按文件名精确匹配架构（`x86` 不会误命中 `x86_64`）
+- 新增：更新源可通过 `SITE_API` / `SITE_URL` / `RELEASE_API` 三个编译期常量替换，换域名或 fork 都只改 `app/build.gradle.kts`
+- 版本号 1.5.4（versionCode 16）
+
 ## 1.5.3 — 2026-12-10
 
 **修复：登录成功后登录态不生效**

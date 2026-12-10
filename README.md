@@ -32,7 +32,7 @@
 | 沉浸式底栏 | 列表内容滚到底栏下方，底栏做高斯模糊 + 渐变过渡（Android 12+ 真模糊，低版本自动降级为半透明） |
 | 沉浸式顶栏 | 顶栏是浮在内容之上的**半透明模糊层**：背景从状态栏顶端开始铺，与状态栏连成一片不割裂；列表内容从顶栏下方滚过并被模糊，标题/按钮仍在 `safeDrawing` 之下不被挖孔遮挡 |
 | 界面规范 | 字号收敛为五档（17 / 15 / 13 / 12 / 11sp），间距统一（页面左右 16dp、卡片间距 10dp、卡片内 14dp、顶栏与内容 12dp），卡片统一 16dp 圆角 + 大半径低浓度的柔和投影、不描边；加载 / 空 / 错误状态统一为图标 + 标题 + 提示 + 操作 |
-| 更新检测 | 从 GitHub Releases 读取最新版本，启动静默检查（6 小时节流，可关）+ 手动检查；发现新版弹窗展示更新说明并可跳转下载，支持忽略该版本 |
+| 更新检测 | 优先读官网（Cloudflare Pages）的 `update.json`，失败再回退 GitHub Releases；启动静默检查（6 小时节流，可关）+ 手动检查；发现新版弹窗展示更新说明并可跳转下载，支持忽略该版本 |
 | 我的 | 账号信息、底栏板块管理、最近浏览记录、主题选择、检查更新、在浏览器打开论坛 |
 | 应用名与图标 | 应用名统一为 **GLHub**（桌面图标 / 应用列表 / 设置里显示的名字，以及首页与我的页）；图标为橙色渐变背景上的错落天际线 + 地平线，整组图案收在图标内部，各种启动器裁切下都完整 |
 
@@ -112,7 +112,7 @@ keyPassword=...
 | 手动 `workflow_dispatch` | 同上，可在 Actions 页面点按钮触发 |
 | 推送 `v*` 标签 | 构建 → 自动创建 GitHub Release，附带各 ABI APK、AAB、`SHA256SUMS.txt` 与从 `CHANGELOG.md` 提取的发布说明 |
 
-> 发版后客户端即可在「我的 → 检查更新」里发现该版本：更新检测读的正是本仓库的 `releases/latest`。
+> 发版后客户端即可在「我的 → 检查更新」里发现该版本：更新检测优先读官网的 `update.json`，失败再回退本仓库的 `releases/latest`。
 
 签名走仓库 Secrets（未配置时自动降级为 debug 未签名包，且**不会**发布 Release）：
 
@@ -122,6 +122,27 @@ keyPassword=...
 | `ANDROID_KEYSTORE_PASSWORD` | storePassword |
 | `ANDROID_KEY_ALIAS` | keyAlias |
 | `ANDROID_KEY_PASSWORD` | keyPassword（与 storePassword 相同可省略） |
+
+### 官网（Cloudflare Pages）
+
+`site/` 是官网的静态源文件（单页 + 外置 CSS/JS，没有构建步骤），发版时由 CI 自动部署：
+
+| 名称 | 类型 | 内容 |
+| --- | --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Secret | 具备 `Cloudflare Pages: Edit` 权限的 API Token |
+| `CLOUDFLARE_ACCOUNT_ID` | Secret | Cloudflare 账户 ID |
+| `CLOUDFLARE_PAGES_PROJECT` | Variable | Pages 项目名（直传项目的域名是 `<项目名>.pages.dev`） |
+
+推送 `v*` 标签后，release job 会依次：创建 Release → `scripts/gen-update-json.mjs` 生成 `site/update.json`（版本、各架构安装包地址与体积、更新说明）→ 通过 Pages 的直传接口部署整站。三个变量缺任意一个时只打印 warning 跳过部署，不影响 Release。
+
+> 官网地址写死在编译期常量里（`app/build.gradle.kts` 的 `SITE_API` / `SITE_URL`），默认 `https://glhub.pages.dev/`。换成自己的域名时改这两处即可；`RELEASE_API`（GitHub）作为兜底保留。
+
+本地预览官网：
+
+```bash
+cd site && python3 -m http.server 8899   # 打开 http://127.0.0.1:8899/
+node scripts/gen-update-json.mjs --tag v1.5.3 --out site/update.json   # 用当前 Release 生成清单
+```
 
 发版流程：
 
@@ -164,7 +185,7 @@ app/src/main/java/com/geekrainy/glhub/
 - **编码**：站点 `Content-Type` 声明 UTF-8，但模板 `meta` 里写的是 GBK，客户端以响应头为准并做多编码尝试与替换字符检测。
 - **图片**：附件与头像有防盗链/需登录，Coil 复用同一 OkHttp 实例，自动携带 Cookie 与 `Referer: https://gaoloumi.cc/`。
 - **底栏固定**：使用单一参数化路由 `pin/{fid}` + `navArgument`。若按板块动态注册 `composable("pin/$fid")`，导航图会在固定瞬间重建并把页面弹回首页。
-- **更新检测**：GET `https://api.github.com/repos/geekrainy/glhub/releases/latest`（带 `User-Agent`，否则 403），取 `tag_name` 与 `assets[].browser_download_url`；Release 会同时挂四个架构包和一个通用包，客户端按 `Build.SUPPORTED_ABIS` 顺序匹配文件名里的架构，匹配不到才回退 `universal`；版本号去掉 `v` 前缀后按数字段比较，预发布与构建元数据后缀不参与比较。接口返回 404 表示还没有 Release，在界面上显示「仓库暂无发布版本」而不是报错。地址可通过 `RELEASE_API` 编译期常量替换。
+- **更新检测**：优先 GET 官网的 `https://glhub.pages.dev/update.json`（Cloudflare 托管，国内访问比 GitHub 稳），失败再回退 `https://api.github.com/repos/geekrainy/glhub/releases/latest`（带 `User-Agent`，否则 403）。两份数据结构字段对齐（`tag_name` / `name` / `body` / `assets[]{name,url,size}`），官网清单的 `assets[].url` 由发布脚本写入；客户端按 `Build.SUPPORTED_ABIS` 顺序匹配文件名里的架构，匹配不到才回退 `universal`；版本号去掉 `v` 前缀后按数字段比较，预发布与构建元数据后缀不参与比较。接口 404 表示还没有发布版本，界面上显示「仓库暂无发布版本」而不是报错。地址可通过 `SITE_API` / `SITE_URL` / `RELEASE_API` 三个编译期常量替换。
 
 ## 已知限制
 

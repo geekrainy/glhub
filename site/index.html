@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GLHub · 高楼迷论坛 Android 客户端</title>
+<meta name="description" content="GLHub 是高楼迷论坛（gaoloumi.cc）的第三方 Android 客户端：非官方、开源、无广告、无统计。提供最新版本下载。">
+<meta name="theme-color" content="#f6f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17181b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="img/icon.png">
+<link rel="apple-touch-icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#download">跳到下载</a>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top">
+      <img src="img/icon.png" alt="" width="34" height="34">
+      <span>GLHub</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#features">功能</a>
+      <a href="#shots">截图</a>
+      <a href="#download">下载</a>
+      <a href="#faq">常见问题</a>
+      <a class="gh" href="https://github.com/geekrainy/glhub" rel="noopener">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="wrap hero-inner">
+      <div class="hero-text">
+        <p class="eyebrow">非官方 · 开源 · 无广告 · 无统计</p>
+        <h1>高楼迷论坛<br>的 Android 客户端</h1>
+        <p class="lead">
+          用 Kotlin + Jetpack Compose 写成，直接解析论坛手机版页面，
+          把 Discuz! 的网页变成原生的浏览、回帖与订阅体验。
+        </p>
+        <div class="cta">
+          <a class="btn primary" id="hero-download" href="#download">下载最新版</a>
+          <a class="btn ghost" href="https://github.com/geekrainy/glhub" rel="noopener">查看源码</a>
+        </div>
+        <p class="fineprint">
+          <span id="hero-version">当前版本 1.5.3</span> · 支持 Android 7.0 (API 24) 及以上 · 约 12 MB
+        </p>
+      </div>
+      <div class="hero-shot">
+        <img src="img/home.png" alt="GLHub 论坛首页截图" loading="eager">
+      </div>
+    </div>
+  </section>
+
+  <section id="features" class="section">
+    <div class="wrap">
+      <h2>功能</h2>
+      <div class="grid">
+        <article class="card">
+          <h3>帖子阅读</h3>
+          <p>楼层式阅读，标题与分页头部吸顶，滚动到底自动加载下一页，支持回复倒序与一键跳页。</p>
+        </article>
+        <article class="card">
+          <h3>全屏看图</h3>
+          <p>点击正文图片放大查看，双指缩放、双击还原；加载中显示骨架占位，失败可点击重试。</p>
+        </article>
+        <article class="card">
+          <h3>板块与筛选</h3>
+          <p>按区域分组浏览全部板块，排序与分类条件按板块记住；订阅后可把常用板块固定到底栏。</p>
+        </article>
+        <article class="card">
+          <h3>登录与回帖</h3>
+          <p>用户名密码登录，Cookie 保存在本地，重启仍然登录；支持对指定楼层回复。</p>
+        </article>
+        <article class="card">
+          <h3>阅读进度</h3>
+          <p>看过的帖子在无新回复时整体压一档透明度，有新回复显示高亮的「+N」，最近浏览保留 10 条。</p>
+        </article>
+        <article class="card">
+          <h3>外观</h3>
+          <p>深色 / 浅色 / 跟随系统三档，配 6 个代表色主题，底栏做高斯模糊过渡。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="shots" class="section alt">
+    <div class="wrap">
+      <h2>截图</h2>
+      <div class="shots">
+        <figure>
+          <img src="img/forum.png" alt="板块列表与筛选" loading="lazy">
+          <figcaption>板块列表与筛选</figcaption>
+        </figure>
+        <figure>
+          <img src="img/thread.png" alt="帖子详情" loading="lazy">
+          <figcaption>帖子详情</figcaption>
+        </figure>
+        <figure>
+          <img src="img/me.png" alt="我的与主题选择" loading="lazy">
+          <figcaption>我的与主题</figcaption>
+        </figure>
+        <figure>
+          <img src="img/dark.png" alt="深色模式" loading="lazy">
+          <figcaption>深色模式</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="download" class="section">
+    <div class="wrap">
+      <h2>下载</h2>
+      <div class="dl">
+        <div class="dl-main">
+          <p class="dl-version">
+            最新版本 <strong id="dl-version">1.5.3</strong>
+            <span id="dl-date" class="muted"></span>
+          </p>
+          <p class="muted" id="dl-hint">
+            不确定下哪个？直接选「通用包」即可。装过旧版本的会直接覆盖升级，数据保留。
+          </p>
+          <div class="dl-actions">
+            <a class="btn primary" id="dl-primary" href="#download">下载 APK</a>
+            <a class="btn ghost" href="https://github.com/geekrainy/glhub/releases" rel="noopener">GitHub 备用下载 ↗</a>
+          </div>
+          <p class="fineprint">校验值见 <a href="SHA256SUMS.txt">SHA256SUMS.txt</a>。</p>
+        </div>
+
+        <div class="dl-table-wrap">
+          <table class="dl-table">
+            <caption>按设备架构选择安装包</caption>
+            <thead>
+            <tr><th>文件</th><th>适用设备</th></tr>
+            </thead>
+            <!-- 无 JS 时的兜底：由发布脚本按当前版本替换 -->
+            <tbody id="dl-table">
+            <tr><td><a data-asset="arm64-v8a" href="#">arm64-v8a</a></td><td>2016 年后的绝大多数手机（推荐）</td></tr>
+            <tr><td><a data-asset="armeabi-v7a" href="#">armeabi-v7a</a></td><td>早期 32 位 ARM 设备</td></tr>
+            <tr><td><a data-asset="x86_64" href="#">x86_64</a></td><td>x86 模拟器、部分平板与电视盒子</td></tr>
+            <tr><td><a data-asset="x86" href="#">x86</a></td><td>老旧 x86 设备</td></tr>
+            <tr><td><a data-asset="universal" href="#">universal</a></td><td>不确定架构时的通用包（略大）</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <details class="notes" id="notes-box">
+        <summary>本版更新说明</summary>
+        <div id="notes" class="notes-body">正在加载…</div>
+      </details>
+    </div>
+  </section>
+
+  <section id="faq" class="section alt">
+    <div class="wrap">
+      <h2>常见问题</h2>
+
+      <details>
+        <summary>为什么第一次安装会被提示「未知来源」？</summary>
+        <p>应用是直接分发 APK，没有上架各安卓应用商店。允许浏览器或文件管理器「安装未知应用」即可，安装完成后可以关掉这个权限。</p>
+      </details>
+
+      <details>
+        <summary>为什么国内推荐从这里下载？</summary>
+        <p>GitHub 的下载在部分网络下会失败或很慢。本站托管在 Cloudflare，安装包与更新清单同样由这里提供，应用内的「检查更新」也默认走这儿，失败时才回退到 GitHub。</p>
+      </details>
+
+      <details>
+        <summary>这是官方客户端吗？</summary>
+        <p>不是。GLHub 与高楼迷论坛官方没有任何关联，未获其授权或背书。使用第三方客户端可能违反论坛用户协议，请先阅读<a href="https://github.com/geekrainy/glhub/blob/main/DISCLAIMER.md" rel="noopener">免责声明</a>。</p>
+      </details>
+
+      <details>
+        <summary>会不会收集我的数据？</summary>
+        <p>不会。应用不含广告、统计与崩溃上报 SDK，账号与 Cookie 只存在你自己的设备上，仅用于和论坛服务器通信。</p>
+      </details>
+
+      <details>
+        <summary>登录后回帖失败怎么办？</summary>
+        <p>先在「我的」页退出登录再重新登录，让应用拿到新的会话；如果仍然失败，多半是论坛风控或改版，可以在 <a href="https://github.com/geekrainy/glhub/issues" rel="noopener">Issues</a> 里反馈具体的提示文案。</p>
+      </details>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>
+      <strong>GLHub</strong> · MIT License · 与高楼迷论坛官方无关联
+    </p>
+    <p class="muted">
+      <a href="https://github.com/geekrainy/glhub" rel="noopener">GitHub</a>
+      <a href="https://github.com/geekrainy/glhub/blob/main/DISCLAIMER.md" rel="noopener">免责声明</a>
+      <a href="https://github.com/geekrainy/glhub/blob/main/CHANGELOG.md" rel="noopener">更新日志</a>
+      <a href="https://github.com/geekrainy/glhub/issues" rel="noopener">反馈</a>
+    </p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

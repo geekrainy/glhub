@@ -180,3 +180,57 @@ jobs:
             *.aab
             SHA256SUMS.txt
           fail_on_unmatched_files: true
+
+      # ---- 官网（Cloudflare Pages）----
+      # 每次打 tag 顺带把官网重新部署一次：update.json 里的版本、下载地址、
+      # 更新说明都跟着这次 Release 走，应用内「检查更新」默认读它。
+      - name: 生成官网更新清单
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/gen-update-json.mjs \
+            --tag "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --out site/update.json
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${GITHUB_REF_NAME}" \
+            | jq -r '.assets[] | select(.name=="SHA256SUMS.txt") | .browser_download_url' \
+            | head -1 | xargs -r curl -fsSL -o site/SHA256SUMS.txt
+          echo "--- update.json ---"
+          head -20 site/update.json
+
+      - name: 部署到 Cloudflare Pages
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+        run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ] || [ -z "$CF_PROJECT" ]; then
+            echo "::warning title=未配置 Cloudflare::缺少 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID（secret）或 CLOUDFLARE_PAGES_PROJECT（variable），本次跳过官网部署"
+            exit 0
+          fi
+          SHA=$(git rev-parse HEAD)
+          # Cloudflare 的 Pages 直传接口：multipart 表单上传整站文件
+          HTTP=$(curl -sS -w '%{http_code}' -o /tmp/cf-deploy.json -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects/${CF_PROJECT}/deployments" \
+            -H "Authorization: Bearer ${CF_TOKEN}" \
+            -F "branch=main" \
+            -F "commit_hash=${SHA}" \
+            -F "commit_message=${GITHUB_REF_NAME}" \
+            -F "file=@site/index.html;type=text/html" \
+            -F "file=@site/style.css;type=text/css" \
+            -F "file=@site/app.js;type=application/javascript" \
+            -F "file=@site/update.json;type=application/json" \
+            -F "file=@site/SHA256SUMS.txt;type=text/plain" \
+            -F "file=@site/img/icon.png;type=image/png" \
+            -F "file=@site/img/home.png;type=image/png" \
+            -F "file=@site/img/forum.png;type=image/png" \
+            -F "file=@site/img/thread.png;type=image/png" \
+            -F "file=@site/img/me.png;type=image/png" \
+            -F "file=@site/img/dark.png;type=image/png")
+          if [ "$HTTP" != "200" ]; then
+            echo "::error title=Cloudflare 部署失败::HTTP ${HTTP}"
+            cat /tmp/cf-deploy.json
+            exit 1
+          fi
+          jq -r '"部署地址: " + (.result.url // "-")' /tmp/cf-deploy.json

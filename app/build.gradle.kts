@@ -12,8 +12,8 @@ val keystoreProps = Properties().apply {
 }
 
 /** 版本号集中在这里，供 defaultConfig 与产物命名共用 */
-val appVersionName = "1.5.3"
-val appVersionCode = 15
+val appVersionName = "1.5.4"
+val appVersionCode = 16
 
 android {
     namespace = "com.geekrainy.glhub"
@@ -27,7 +27,12 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
 
-        // 更新检测的 Release 接口（fork 后改成自己的仓库即可）
+        // 更新检测的地址（fork 后改成自己的仓库 / 官网即可）
+        //  - SITE_API：Cloudflare 官网的静态清单，国内访问更稳，默认优先走它
+        //  - SITE_URL：官网首页，下载失败时打开用
+        //  - RELEASE_API：GitHub Releases 接口，官网不可用时兜底
+        buildConfigField("String", "SITE_API", "\"https://glhub.pages.dev/update.json\"")
+        buildConfigField("String", "SITE_URL", "\"https://glhub.pages.dev/\"")
         buildConfigField(
             "String",
             "RELEASE_API",
@@ -110,6 +115,8 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jsoup:jsoup:1.18.3")
+    // Android 自带的 org.json 只是 stub，单测里要真实实现来验证更新清单解析
+    testImplementation("org.json:json:20240303")
 }
 
 /**

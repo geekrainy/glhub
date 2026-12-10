@@ -41,9 +41,13 @@ sealed interface ReleaseResult {
 }
 
 /**
- * 从 Release 接口取最新版本。默认指向本项目的 GitHub Releases，
- * 接口地址由 build.gradle.kts 的 RELEASE_API 注入，fork 后改那里即可。
- * 解析按 GitHub 的 JSON 结构写，字段缺失时都能优雅降级。
+ * 从发布接口取最新版本。
+ *
+ * 支持两种数据源，解析都能优雅降级：
+ *  - 官网（Cloudflare Pages）的 `update.json`：精简结构，下载地址指向官网自己的文件；
+ *  - GitHub Releases 的 latest 接口：原样支持，作为官网不可用时的兜底。
+ * 两者字段名保持一致（tag_name / name / body / html_url / assets[{{name,url,size}}]），
+ * 所以这里只有一份解析逻辑；官网那份额外带了 `apk` 分组，按文件名里的架构挑包。
  */
 object ReleaseApi {
 
@@ -55,12 +59,34 @@ object ReleaseApi {
             .build()
     }
 
+    /**
+     * 按 [sources] 顺序依次尝试，第一个拿到结果的为准。
+     *
+     * 只有「彻底失败」（网络异常、非 200）才回退到下一个源；
+     * 已经明确拿到「没有新版本」或「解析成功」就停下来，避免多打请求。
+     */
+    suspend fun latestAny(
+        abis: List<String>,
+        sources: List<ReleaseSource> = ReleaseSource.ORDER,
+        onSource: (ReleaseSource) -> Unit = {},
+    ): ReleaseResult {
+        var last: ReleaseResult = ReleaseResult.Failed("网络异常")
+        for (source in sources) {
+            onSource(source)
+            when (val r = latest(source.endpoint, abis)) {
+                is ReleaseResult.Ok -> return r
+                is ReleaseResult.NoRelease -> return r
+                is ReleaseResult.Failed -> last = r
+            }
+        }
+        return last
+    }
+
     suspend fun latest(endpoint: String, abis: List<String>): ReleaseResult = withContext(Dispatchers.IO) {
         val url = endpoint.ifBlank { DEFAULT_ENDPOINT }
         val request = Request.Builder()
             .url(url)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("Accept", "application/json")
             .header("User-Agent", "glhub-android")
             .build()
 
@@ -80,13 +106,20 @@ object ReleaseApi {
         }
     }
 
-    private fun parse(body: String, abis: List<String>): ReleaseResult {
+    /**
+     * 解析一份版本清单。官网（Cloudflare）与 GitHub 共用：
+     * 两边字段名一致，官网的 `assets[].url` 与 `page` 是本项目自己的键。
+     */
+    internal fun parse(body: String, abis: List<String>): ReleaseResult {
         val json = runCatching { JSONObject(body) }
             .getOrElse { return ReleaseResult.Failed("更新数据格式异常") }
         if (json.optBoolean("draft") || json.optBoolean("prerelease")) return ReleaseResult.NoRelease
+        // 官网清单里显式标了 published=false（例如撤版）时同样视为无新版
+        if (json.has("published") && !json.optBoolean("published", true)) return ReleaseResult.NoRelease
 
-        val tag = json.optString("tag_name")
-        val version = normalize(tag)
+        // GitHub 用 tag_name（v1.5.3），官网清单用 version（1.5.3），两者都认
+        val tag = json.optString("tag_name").ifBlank { json.optString("tag") }
+        val version = normalize(tag).ifBlank { normalize(json.optString("version")) }
         if (version.isBlank()) return ReleaseResult.Failed("无法识别版本号")
 
         val assets = mutableListOf<ReleaseAsset>()
@@ -96,7 +129,9 @@ object ReleaseApi {
                 val a = arr.optJSONObject(i) ?: continue
                 assets += ReleaseAsset(
                     name = a.optString("name"),
-                    url = a.optString("browser_download_url"),
+                    // GitHub 用 browser_download_url，官网清单用 url，两者都认
+                    url = a.optString("browser_download_url")
+                        .ifBlank { a.optString("url") },
                     size = a.optLong("size"),
                 )
             }
@@ -109,7 +144,10 @@ object ReleaseApi {
                 tag = tag,
                 title = json.optString("name").ifBlank { tag },
                 notes = json.optString("body"),
-                pageUrl = json.optString("html_url").ifBlank { DEFAULT_PAGE },
+                // 官网清单里的 page 是下载页地址；GitHub 用它自己的 html_url
+                pageUrl = json.optString("page")
+                    .ifBlank { json.optString("html_url") }
+                    .ifBlank { DEFAULT_PAGE },
                 apkUrl = apk?.url,
                 apkSize = apk?.size ?: 0L,
                 apkName = apk?.name.orEmpty(),

@@ -1,0 +1,41 @@
+{
+  "version": "1.5.3",
+  "tag": "v1.5.3",
+  "name": "glhub v1.5.3",
+  "body": "## 1.5.3 — 2026-12-10\n\n**修复：登录成功后登录态不生效**\n\n- 修复：**登录成功却提示「返回上一页」并停在登录页**。论坛登录成功后返回的是「提示跳转页」，那一页在写入 Cookie 之前就已经渲染好，里面的 `discuz_uid` 仍是 `0`；原实现发现读不到 uid 就判定登录失败，而提示语取的是跳转页里「[ 点击这里返回上一页 ]」这段导航文字，看起来就像只让用户返回。现在登录后会**独立确认一次会话**（请求论坛首页读 uid），确认成功即落库并关闭登录页\n- 修复：**登录后 formhash 用错**。原先保存的是登录前游客表单里的 formhash，回帖会被论坛判为无效。改为登录确认后取登录态页面的 formhash；写库时也一并覆盖\n- 修复：提示页解析降级。`p.one` 之外还兼容 `h3` / `alert_error` 等结构，并统一剥掉「点击这里返回上一页」「浏览器没有自动跳转」等导航文字；账号或密码错误时直接显示论坛原话，不再重试\n- 修复：登录表单偶尔失效（`loginhash` 过期、网关拦截）时会自动重取表单再提交一次；密码错误这类明确失败不重试，避免白扣尝试次数\n- 修复：启动时只要本地还留着论坛 Cookie 就校验一次登录态（原先只在本地标记已登录时才校验），Cookie 仍有效会自动恢复登录；网络抖动时保持原状态，不会把人误登出\n- 版本号 1.5.3（versionCode 15）\n\n\n---\n## 下载哪个包\n\n| 文件 | 适用设备 |\n| --- | --- |\n| `glhub-1.5.3-arm64-v8a.apk` | 2016 年后的绝大多数手机（推荐） |\n| `glhub-1.5.3-armeabi-v7a.apk` | 早期 32 位 ARM 设备 |\n| `glhub-1.5.3-x86_64.apk` / `-x86.apk` | x86 模拟器、部分平板与电视盒子 |\n| `glhub-1.5.3-universal.apk` | 不确定架构时的通用包（含全部 ABI，略大） |\n| `glhub-1.5.3.aab` | Google Play 上传用，Play 会按设备自动下发 |\n\n校验值见 `SHA256SUMS.txt`。应用内的「检查更新」会按设备架构自动选对应的包。\n> 非官方客户端，使用前请阅读 [免责声明](https://github.com/geekrainy/glhub/blob/main/DISCLAIMER.md)。\n",
+  "published_at": "2026-12-10T07:16:46Z",
+  "page": "https://glhub.pages.dev/",
+  "release_url": "https://github.com/geekrainy/glhub/releases/tag/v1.5.3",
+  "assets": [
+    {
+      "name": "glhub-1.5.3-arm64-v8a.apk",
+      "url": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-arm64-v8a.apk",
+      "size": 12537168,
+      "mirror": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-arm64-v8a.apk"
+    },
+    {
+      "name": "glhub-1.5.3-armeabi-v7a.apk",
+      "url": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-armeabi-v7a.apk",
+      "size": 12534326,
+      "mirror": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-armeabi-v7a.apk"
+    },
+    {
+      "name": "glhub-1.5.3-universal.apk",
+      "url": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-universal.apk",
+      "size": 12587241,
+      "mirror": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-universal.apk"
+    },
+    {
+      "name": "glhub-1.5.3-x86_64.apk",
+      "url": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-x86_64.apk",
+      "size": 12537829,
+      "mirror": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-x86_64.apk"
+    },
+    {
+      "name": "glhub-1.5.3-x86.apk",
+      "url": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-x86.apk",
+      "size": 12536350,
+      "mirror": "https://github.com/geekrainy/glhub/releases/download/v1.5.3/glhub-1.5.3-x86.apk"
+    }
+  ]
+}
