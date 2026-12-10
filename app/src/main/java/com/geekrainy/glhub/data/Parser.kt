@@ -24,10 +24,35 @@ object Parser {
         ')', '（', '(', ']', '[', '}', '{', '"', '\'', '”', '“', '》', '《'
     )
 
-    /** 通用提示页文字（登录失败、收藏成功、板块不存在等） */
-    fun notice(doc: Document): String? =
-        doc.selectFirst("div.jump_c p.one")?.text()?.takeIf { it.isNotBlank() }
-            ?: doc.selectFirst("div.jump_c")?.text()?.takeIf { it.isNotBlank() }
+    /**
+     * 通用提示页文字（登录失败、收藏成功、板块不存在等）。
+     *
+     * 提示页的结构不止一种：常见的是 `div.jump_c p.one`，但也有只放 `<h3>` / `<p>` 的版本。
+     * 取不到 `p.one` 时直接拿整个 `div.jump_c` 会把「[ 点击这里返回上一页 ]」这类导航文字
+     * 一起塞给用户，看起来就像「只提示返回上一页」，所以这里按优先级逐层降级并清掉提示语。
+     */
+    fun notice(doc: Document): String? {
+        val node = sequenceOf(
+            "div.jump_c p.one",
+            "div.jump_c h3",
+            "div.alert_error",
+            "div.alert_info",
+            "div.alert_right",
+            "div.jump_c p",
+            "div.jump_c",
+        ).mapNotNull { doc.selectFirst(it)?.takeIf { el -> el.text().isNotBlank() } }
+            .firstOrNull() ?: return null
+        return cleanNotice(node.text()).takeIf { it.isNotBlank() }
+    }
+
+    /** 提示页里夹带的「点击这里返回上一页」「浏览器没有自动跳转」不是正文 */
+    private fun cleanNotice(raw: String): String = raw
+        .replace('\u00A0', ' ')
+        .replace('\u3000', ' ')
+        .replace(Regex("\\[[^\\]]*返回[^\\]]*]"), " ")
+        .replace(Regex("如果您的浏览器没有自动跳转[^。]*。?"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
 
     private fun hrefFid(href: String?): Int? =
         Regex("fid=(\\d+)").find(href ?: "")?.groupValues?.get(1)?.toIntOrNull()
@@ -430,7 +455,8 @@ object Parser {
     // ---------------- 登录态 ----------------
 
     fun uidOf(doc: Document): Long {
-        val m = Regex("discuz_uid = '(\\d+)'").find(doc.outerHtml())
+        // 站点模板一般是 discuz_uid = '123'，也见过不带引号或等号两边空格的写法，都兼容
+        val m = Regex("discuz_uid\\s*=\\s*'?(\\d+)'?").find(doc.outerHtml())
         return m?.groupValues?.get(1)?.toLongOrNull() ?: 0L
     }
 }

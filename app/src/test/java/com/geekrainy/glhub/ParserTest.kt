@@ -249,6 +249,42 @@ class ParserTest {
     }
 
     @Test
+    fun `提示页文字不带返回上一页这类导航链接`() {
+        // Discuz 提示页模板：主提示在 p.one，下面跟着「点击这里返回上一页」
+        val fail = Jsoup.parse(
+            """
+            <html><body><div class="jump_c">
+            <p class="one">登录失败，您还可以尝试 3 次</p>
+            <br><p><a class="grey" href="javascript:history.back();">[ 点击这里返回上一页 ]</a></p>
+            </div></body></html>
+            """.trimIndent(),
+        )
+        assertEquals("登录失败，您还可以尝试 3 次", Parser.notice(fail))
+
+        // 没有 p.one 的版本：仍要剥掉导航文字，不能把「返回上一页」当成提示给用户
+        val fallback = Jsoup.parse(
+            """
+            <html><body><div class="jump_c">
+            登录成功，正在返回上一页
+            <br><p><a href="javascript:history.back();">[ 点击这里返回上一页 ]</a></p>
+            如果您的浏览器没有自动跳转，请点击这里
+            </div></body></html>
+            """.trimIndent(),
+        )
+        val text = Parser.notice(fallback).orEmpty()
+        println("fallback notice=$text")
+        assertFalse("不能把返回链接当提示", text.contains("点击这里返回"))
+    }
+
+    @Test
+    fun `uid 解析兼容不同模板写法`() {
+        assertEquals(171667L, Parser.uidOf(Jsoup.parse("var discuz_uid = '171667';")))
+        assertEquals(171667L, Parser.uidOf(Jsoup.parse("var discuz_uid = 171667;")))
+        assertEquals(0L, Parser.uidOf(Jsoup.parse("var discuz_uid = '0';")))
+        assertEquals(0L, Parser.uidOf(Jsoup.parse("<html></html>")))
+    }
+
+    @Test
     fun `只有本站帖子地址才被识别为内部导航`() {
         assertEquals(
             ThreadLinkTarget(123, 2),

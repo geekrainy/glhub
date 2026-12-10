@@ -197,11 +197,9 @@ private fun AppRoot() {
         }
     }
 
-    // 启动时校验一次登录态，Cookie 过期就自动变成未登录；顺带静默检查更新
+    // 启动时校验一次登录态（有 Cookie 就按 Cookie 的实际结果恢复，过期才退回未登录），顺带静默检查更新
     LaunchedEffect(Unit) {
-        if (repo.login.value != null) {
-            repo.setLogin(runCatching { repo.api.checkLogin() }.getOrNull())
-        }
+        if (repo.login.value != null || repo.hasSessionCookies()) repo.refreshLogin()
         repo.checkUpdate()
     }
 

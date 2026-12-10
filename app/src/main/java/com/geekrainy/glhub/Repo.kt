@@ -93,6 +93,20 @@ class Repo(context: Context) {
     }
 
     /**
+     * 主动校验一次登录态并同步给界面。
+     *
+     * 登录成功后 Cookie 可能已经生效、而 App 里的状态还是未登录（跳转页读不到 uid、
+     * 校验请求恰好超时），所以启动时和登录后都跑一遍，按 Cookie 的实际结果说话。
+     * 网络失败时保持原状，不能因为一次抖动把用户登出。
+     */
+    suspend fun refreshLogin() {
+        runCatching { api.checkLogin() }.onSuccess { _login.value = it }
+    }
+
+    /** 本地还留着论坛 Cookie 吗？用来决定启动时要不要校验登录态（游客不必多打一次请求） */
+    fun hasSessionCookies(): Boolean = !http.cookies.isEmpty()
+
+    /**
      * 固定/取消固定板块到底栏，返回当前是否已固定。
      * 只允许固定一个：固定新板块会替换掉原来那个，而不是叠加。
      */
