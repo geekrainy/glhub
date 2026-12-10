@@ -169,6 +169,40 @@ class UpdateTest {
     }
 
     @Test
+    fun arm64WinsWhenDeviceReportsItLater() {
+        // 个别 ROM/模拟器把 32 位排在前面，仍应优先 arm64
+        assertEquals(
+            "glhub-1.4.0-arm64-v8a.apk",
+            ReleaseApi.pickApk(allApks, ReleaseApi.preferArm64(listOf("armeabi-v7a", "arm64-v8a")))?.name,
+        )
+        // 常规顺序本来就是 arm64 在前
+        assertEquals(
+            "glhub-1.4.0-arm64-v8a.apk",
+            ReleaseApi.pickApk(allApks, ReleaseApi.preferArm64(listOf("arm64-v8a", "armeabi-v7a")))?.name,
+        )
+    }
+
+    @Test
+    fun keepsDeviceOrderWhenArm64Unsupported() {
+        // 老 32 位机器不支持 arm64：不能硬塞 arm64 包，否则装了也起不来
+        val abis = listOf("armeabi-v7a")
+        assertEquals(listOf("armeabi-v7a"), ReleaseApi.preferArm64(abis))
+        assertEquals("glhub-1.4.0-armeabi-v7a.apk", ReleaseApi.pickApk(allApks, abis)?.name)
+
+        // x86 设备同理，不会被 arm64 抢走
+        assertEquals("glhub-1.4.0-x86.apk", ReleaseApi.pickApk(allApks, listOf("x86"))?.name)
+    }
+
+    @Test
+    fun matchesAbiBySuffixOnly() {
+        // x86 不能命中 x86_64
+        assertTrue(ReleaseApi.matchesAbi("glhub-1.5.6-x86.apk", "x86"))
+        assertFalse(ReleaseApi.matchesAbi("glhub-1.5.6-x86_64.apk", "x86"))
+        assertTrue(ReleaseApi.matchesAbi("glhub-1.5.6-x86_64.apk", "x86_64"))
+        assertTrue(ReleaseApi.matchesAbi("glhub-1.5.6-arm64-v8a.apk", "arm64-v8a"))
+    }
+
+    @Test
     fun labelsArchForDisplay() {
         assertEquals("arm64-v8a", ReleaseApi.archOf(allApks[0]))
         assertEquals("armeabi-v7a", ReleaseApi.archOf(allApks[1]))

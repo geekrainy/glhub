@@ -7,9 +7,6 @@
 
   const FALLBACK_VERSION = '1.5.5';
   const ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86', 'universal'];
-  // ARM 手机的优先级；PC/模拟器优先 x86_64
-  const ARM_ORDER = ['arm64-v8a', 'armeabi-v7a'];
-  const X86_ORDER = ['x86_64', 'x86'];
 
   const $ = (id) => document.getElementById(id);
 
@@ -37,11 +34,15 @@
     return assets.find((a) => re.test(a.name)) || null;
   }
 
+  /**
+   * 主按钮选哪个包：一律优先 arm64-v8a。
+   *
+   * 之前会按 UA 判断桌面端优先 x86_64，但官网链接经常在电脑上打开、再分享到手机，
+   * 那样下到的是模拟器用的包，手机上装不上。现在的手机几乎全是 arm64，
+   * 所以固定按 arm64 → armeabi-v7a → universal 的顺序取，x86 只留在表格里供手动选择。
+   */
   function detectPreferred(assets) {
-    const ua = navigator.userAgent || '';
-    const isX86 = /x86|Windows NT|Intel Mac/i.test(ua) && !/Android/i.test(ua);
-    const order = isX86 ? X86_ORDER.concat(ARM_ORDER) : ARM_ORDER.concat(X86_ORDER);
-    for (const abi of order) {
+    for (const abi of ['arm64-v8a', 'armeabi-v7a']) {
       const hit = findAsset(assets, abi);
       if (hit) return hit;
     }

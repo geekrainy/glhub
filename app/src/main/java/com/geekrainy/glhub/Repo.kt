@@ -225,9 +225,17 @@ class Repo(context: Context) {
         }
     }
 
-    /** 设备支持的 ABI，按优先级排列，用于挑选对应架构的安装包 */
-    private fun deviceAbis(): List<String> =
-        runCatching { Build.SUPPORTED_ABIS.toList() }.getOrDefault(emptyList())
+    /**
+     * 设备支持的 ABI，按优先级排列，用于挑选对应架构的安装包。
+     *
+     * arm64-v8a 始终排第一：绝大多数在用手机都是 64 位 ARM，64 位包体积更小、
+     * 运行也更稳；真机上报的顺序理论上已包含它，但个别 ROM/模拟器会把它排在后面，
+     * 这里显式前置，避免装了 32 位包。
+     */
+    private fun deviceAbis(): List<String> {
+        val reported = runCatching { Build.SUPPORTED_ABIS.toList() }.getOrDefault(emptyList())
+        return ReleaseApi.preferArm64(reported)
+    }
 
     private companion object {
         const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L

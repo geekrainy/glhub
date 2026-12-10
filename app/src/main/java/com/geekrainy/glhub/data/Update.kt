@@ -180,12 +180,33 @@ object ReleaseApi {
     fun pickApk(assets: List<ReleaseAsset>, abis: List<String>): ReleaseAsset? {
         val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) && it.url.isNotBlank() }
         if (apks.isEmpty()) return null
-        for (abi in abis) {
-            apks.firstOrNull { it.name.contains(abi, ignoreCase = true) }?.let { return it }
+        for (abi in preferArm64(abis)) {
+            apks.firstOrNull { matchesAbi(it.name, abi) }?.let { return it }
         }
         apks.firstOrNull { it.name.contains("universal", ignoreCase = true) }?.let { return it }
         return apks.first()
     }
+
+    /**
+     * 把 arm64-v8a 提到最前，**但只在设备确实支持它的时候**。
+     *
+     * 多数 ROM 上报的顺序里 arm64 已经在前面；这里只是纠正个别把 32 位排在前的
+     * 情况。设备压根不支持 arm64（老 32 位机器）时保持原样，否则会下到装不上的包。
+     */
+    fun preferArm64(abis: List<String>): List<String> {
+        val supports64 = abis.any { it.equals("arm64-v8a", ignoreCase = true) }
+        if (!supports64) return abis
+        return listOf("arm64-v8a") + abis.filterNot { it.equals("arm64-v8a", ignoreCase = true) }
+    }
+
+    /**
+     * 文件名是否对应这个架构。
+     *
+     * 必须是「-架构.apk」结尾，不能只做子串包含：`x86` 会命中 `x86_64`，
+     * `arm64-v8a` 也不该匹配到别的组合包。
+     */
+    fun matchesAbi(name: String, abi: String): Boolean =
+        name.endsWith("-$abi.apk", ignoreCase = true)
 
     /** 从文件名推断架构标签；x86_64 要排在 x86 前面，否则会被子串先命中 */
     fun archOf(asset: ReleaseAsset?): String {
