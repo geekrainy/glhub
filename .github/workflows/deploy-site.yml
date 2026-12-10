@@ -73,40 +73,22 @@ jobs:
           verify=$(curl -sS "https://api.cloudflare.com/client/v4/user/tokens/verify" \
             -H "Authorization: Bearer ${CF_TOKEN}")
           if ! echo "$verify" | jq -e '.success == true' > /dev/null; then
-            echo "::error title=Cloudflare Token 无效::$(echo "$verify" | jq -c '.errors // .')"
+            reason=$(echo "$verify" | jq -c '.errors // .' | head -c 400)
+            echo "::error title=Cloudflare Token 无效::${reason}"
             exit 1
           fi
           echo "token 校验通过"
 
-          echo "账户下的项目："
+          echo "账户下的 Pages 项目："
           curl -sS "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects" \
             -H "Authorization: Bearer ${CF_TOKEN}" \
             | jq -r '.result[]?.name // empty' | sed 's/^/  - /'
 
-          SHA=$(git rev-parse HEAD)
-          cd site
-          HTTP=$(curl -sS -w '%{http_code}' -o /tmp/cf-deploy.json -X POST \
-            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects/${CF_PROJECT}/deployments" \
-            -H "Authorization: Bearer ${CF_TOKEN}" \
-            -F "branch=main" \
-            -F "commit_hash=${SHA}" \
-            -F "commit_message=${GITHUB_REF_NAME}" \
-            -F "file=@index.html;type=text/html" \
-            -F "file=@style.css;type=text/css" \
-            -F "file=@app.js;type=application/javascript" \
-            -F "file=@update.json;type=application/json" \
-            -F "file=@SHA256SUMS.txt;type=text/plain" \
-            -F "file=@img/icon.png;type=image/png" \
-            -F "file=@img/home.png;type=image/png" \
-            -F "file=@img/forum.png;type=image/png" \
-            -F "file=@img/thread.png;type=image/png" \
-            -F "file=@img/me.png;type=image/png" \
-            -F "file=@img/dark.png;type=image/png")
-          cd ..
-          if [ "$HTTP" != "200" ]; then
-            echo "::error title=Cloudflare 部署失败::HTTP ${HTTP}"
-            cat /tmp/cf-deploy.json
-            exit 1
-          fi
-          echo "部署地址：$(jq -r '.result.url // "-"' /tmp/cf-deploy.json)"
-          echo "关键文件数：$(jq -r '.result.files_count // .result.latest_stage.name // "-"' /tmp/cf-deploy.json)"
+      # 用官方 wrangler 部署：它自己处理上传令牌与文件清单，比手写 multipart 稳
+      - name: wrangler pages deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main --commit-dirty=true
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}

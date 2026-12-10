@@ -199,17 +199,13 @@ jobs:
           echo "--- update.json ---"
           head -20 site/update.json
 
-      - name: 部署到 Cloudflare Pages
+      - name: 校验 Cloudflare 配置
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
         run: |
-          # 先打印配置检测结果（只看长度，不泄露内容），失败时能一眼看出是哪个没配上
-          echo "token: ${#CF_TOKEN} 字符"
-          echo "account: ${#CF_ACCOUNT} 字符"
-          echo "project: ${#CF_PROJECT} 字符 (${CF_PROJECT})"
-
+          echo "token: ${#CF_TOKEN} 字符 | account: ${#CF_ACCOUNT} 字符 | project: ${#CF_PROJECT} 字符 (${CF_PROJECT})"
           missing=""
           [ -z "$CF_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN(secret)"
           [ -z "$CF_ACCOUNT" ] && missing="$missing CLOUDFLARE_ACCOUNT_ID(secret)"
@@ -218,45 +214,19 @@ jobs:
             echo "::error title=Cloudflare 配置缺失::缺少:$missing"
             exit 1
           fi
-
-          # 校验 token 是否有效（无效时 Cloudflare 返回 success=false）
           verify=$(curl -sS "https://api.cloudflare.com/client/v4/user/tokens/verify" \
             -H "Authorization: Bearer ${CF_TOKEN}")
           if ! echo "$verify" | jq -e '.success == true' > /dev/null; then
-            echo "::error title=Cloudflare Token 无效::$(echo "$verify" | jq -c '.errors // .')"
+            echo "::error title=Cloudflare Token 无效::$(echo "$verify" | jq -c '.errors // .' | head -c 400)"
             exit 1
           fi
           echo "token 校验通过"
 
-          # 列一下项目，确认账户下确实有这个项目名
-          curl -sS "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects" \
-            -H "Authorization: Bearer ${CF_TOKEN}" \
-            | jq -r '"projects: " + ([.result[]?.name] | join(", "))'
-
-          SHA=$(git rev-parse HEAD)
-          # Pages 直传接口：multipart 上传，文件名必须带相对路径，否则会部署到站点根目录之外
-          cd site
-          HTTP=$(curl -sS -w '%{http_code}' -o /tmp/cf-deploy.json -X POST \
-            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects/${CF_PROJECT}/deployments" \
-            -H "Authorization: Bearer ${CF_TOKEN}" \
-            -F "branch=main" \
-            -F "commit_hash=${SHA}" \
-            -F "commit_message=${GITHUB_REF_NAME}" \
-            -F "file=@index.html;type=text/html" \
-            -F "file=@style.css;type=text/css" \
-            -F "file=@app.js;type=application/javascript" \
-            -F "file=@update.json;type=application/json" \
-            -F "file=@SHA256SUMS.txt;type=text/plain" \
-            -F "file=@img/icon.png;type=image/png" \
-            -F "file=@img/home.png;type=image/png" \
-            -F "file=@img/forum.png;type=image/png" \
-            -F "file=@img/thread.png;type=image/png" \
-            -F "file=@img/me.png;type=image/png" \
-            -F "file=@img/dark.png;type=image/png")
-          cd ..
-          if [ "$HTTP" != "200" ]; then
-            echo "::error title=Cloudflare 部署失败::HTTP ${HTTP}"
-            cat /tmp/cf-deploy.json
-            exit 1
-          fi
-          jq -r '"部署地址: " + (.result.url // "-")' /tmp/cf-deploy.json
+      # 官方 wrangler：自己处理上传令牌与文件清单，比手写 multipart 稳
+      - name: 部署到 Cloudflare Pages
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main --commit-dirty=true
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
