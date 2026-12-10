@@ -86,22 +86,23 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 自己调用 wrangler：失败时能把错误原文写进 commit status，便于在无日志权限时排查
+          # 自己调用 wrangler：失败时把错误原文写进 commit status，便于在无日志权限时排查
           report() {
-            body=$(printf '{"state":"%s","context":"cloudflare-deploy","description":"%s"}' \
-              "$2" "$(echo "$1" | tr -d '"' | tr '\n' ' ' | head -c 130)")
+            msg=$(echo "$1" | tr -c '[:alnum:][:space:][:punct:]' ' ' | tr -d '"\\' | tr '\n' ' ' | cut -c1-120)
+            json=$(node -e 'console.log(JSON.stringify({state:process.argv[1],context:"cloudflare-deploy",description:process.argv[2]}))' "$2" "$msg")
+            echo "status: $json"
             curl -s -o /dev/null -X POST \
               -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
-              -d "$body" || true
+              -d "$json" || true
           }
 
           set +e
           npx --yes wrangler@4 deploy 2>&1 | tee /tmp/wrangler.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            err=$(grep -i -m1 -E "error|✘|Authentication|not found|permission" /tmp/wrangler.log | cut -c1-120)
+            err=$(grep -i -m1 -E "error|✘|Authentication|not found|permission|Missing" /tmp/wrangler.log | cut -c1-120)
             [ -z "$err" ] && err="wrangler deploy 退出码 $rc"
             report "部署失败: $err" failure
             exit "$rc"
