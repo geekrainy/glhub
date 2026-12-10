@@ -71,6 +71,8 @@ import com.geekrainy.glhub.data.seenWithoutNewReplies
 import com.geekrainy.glhub.vm.ForumVm
 import com.geekrainy.glhub.vm.appVm
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,6 +94,8 @@ fun ForumScreen(
      * 挂在 Activity 上才能让列表数据、筛选条件、滚动位置都留着，切回来不重新请求。
      */
     vmOwner: ViewModelStoreOwner? = null,
+    /** 重复点击固定板块 Tab 时收到的一次性事件：滚到顶并刷新 */
+    refresh: Flow<Unit> = emptyFlow(),
 ) {
     val owner = vmOwner ?: checkNotNull(LocalViewModelStoreOwner.current)
     val vm: ForumVm = viewModel(
@@ -111,6 +115,14 @@ fun ForumScreen(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(fid) { vm.ensureLoaded() }
+
+    // 重复点底栏当前板块：滚动到顶并重新拉第一页
+    LaunchedEffect(refresh) {
+        refresh.collect {
+            runCatching { listState.animateScrollToItem(0) }
+            vm.load(1, refresh = true)
+        }
+    }
 
     LaunchedEffect(listState, vm.threads.size) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
@@ -247,26 +259,42 @@ fun ForumScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(GlhubSpace.gap)
                 ) {
-                    // 筛选条跟着列表一起滚，滚上去之后被顶栏模糊掉，不占固定位置
+                    // 筛选条跟着列表一起滚，滚上去之后被顶栏模糊掉，不占固定位置。
+                    // 子板块和筛选条放同一个 item：它们之间的间距用 6dp，和帖子详情里
+                    // 浏览量行到分页器行的间距一致；不再走列表 item 之间的 10dp。
                     item {
-                        FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
-                    }
-                    if (vm.subForums.isNotEmpty()) {
-                        item {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(vm.subForums, key = { it.fid }, contentType = { "subforum" }) { sub ->
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surface,
-                                        shape = RoundedCornerShape(20.dp),
-                                        shadowElevation = 1.dp,
-                                        modifier = Modifier.clickable { onOpenForum(sub.fid) }
-                                    ) {
-                                        Text(
-                                            sub.name,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                            fontSize = GlhubText.meta,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                        Column {
+                            FilterBar(vm = vm, listState = listState, scope = scope, ctx = ctx)
+                            if (vm.subForums.isNotEmpty()) {
+                                Spacer(Modifier.height(6.dp))
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(vm.subForums, key = { it.fid }, contentType = { "subforum" }) { sub ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surface,
+                                            shape = RoundedCornerShape(20.dp),
+                                            shadowElevation = 1.dp,
+                                            modifier = Modifier.clickable { onOpenForum(sub.fid) }
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    sub.name,
+                                                    fontSize = GlhubText.meta,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                if (!sub.newCount.isNullOrBlank()) {
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(
+                                                        "+${sub.newCount}",
+                                                        fontSize = GlhubText.tag,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -333,7 +361,7 @@ private fun FilterBar(
 ) {
     var sortMenu by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -469,8 +497,10 @@ private fun FilterBar(
         }
 
         if (vm.types.isNotEmpty()) {
+            // 分类条紧跟排序条，只留 2dp 呼吸；之前 LazyRow 的上下 4dp 内边距
+            // 叠上外层 padding 看起来像空了一行。
+            Spacer(Modifier.height(2.dp))
             LazyRow(
-                contentPadding = PaddingValues(vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 item {
@@ -543,17 +573,6 @@ private fun CategoryChip(text: String, selected: Boolean, onClick: () -> Unit, c
 @Composable
 private fun ThreadCard(item: ThreadItem, visited: Boolean, onClick: () -> Unit) {
     GlhubCard(onClick = onClick) {
-        if (item.badges.isNotEmpty() || visited) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-                item.badges.forEach { b ->
-                    Tag(
-                        b,
-                        if (b.contains("置顶")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary
-                    )
-                }
-                if (visited) Tag("已读", MaterialTheme.colorScheme.outline)
-            }
-        }
         Text(
             item.title,
             fontSize = GlhubText.title,
@@ -576,21 +595,13 @@ private fun ThreadCard(item: ThreadItem, visited: Boolean, onClick: () -> Unit) 
             )
         }
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!item.author.isNullOrBlank()) {
-                Text(
-                    item.author,
-                    fontSize = GlhubText.meta,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1
-                )
-                Text("  ·  ", fontSize = GlhubText.meta, color = metaColor())
-            }
-            if (!item.views.isNullOrBlank()) {
-                Text("${item.views} 浏览", fontSize = GlhubText.meta, color = metaColor())
-                Text("  ·  ", fontSize = GlhubText.meta, color = metaColor())
-            }
-            Text("${item.replies ?: "0"} 回复", fontSize = GlhubText.meta, color = metaColor())
-        }
+        // 元信息行：作者 · 浏览 · 回复，置顶 / 精华 / 已读 角标跟在右侧同一行。
+        // 角标原先单独占一行压在标题上方，把标题往下顶还容易和预览挤在一起，现在收进这一行。
+        ThreadMetaLine(
+            author = item.author?.takeIf { it.isNotBlank() },
+            views = item.views,
+            replies = item.replies ?: "0",
+            badges = item.badges + if (visited) listOf("已读") else emptyList(),
+        )
     }
 }

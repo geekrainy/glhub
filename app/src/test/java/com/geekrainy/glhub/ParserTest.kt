@@ -2,11 +2,14 @@ package com.geekrainy.glhub
 
 import com.geekrainy.glhub.data.Parser
 import com.geekrainy.glhub.data.Seg
+import com.geekrainy.glhub.data.ThreadLinkTarget
+import com.geekrainy.glhub.data.parseThreadLink
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -180,5 +183,51 @@ class ParserTest {
         // 2. 按钮节点摘不干净、只剩文字的「回复」由文字兜底去掉；
         //    正文里本来就有的「回复」两个字（正常句子）不能被误删
         assertEquals("欢迎大家多多回复", texts[1])
+    }
+
+    /** 外站链接、本站帖子链接、没套 <a> 的裸链都要能点；中文标点不能混进 URL */
+    @Test
+    fun `正文链接解析为可点击片段`() {
+        val html = """
+            <html><body>
+            <div class="plc cl" id="pid1001">
+              <div class="display">
+                <ul class="authi"><li><b><a href="home.php?mod=space&amp;uid=1">网友A</a></b></li></ul>
+                <div class="message">
+                  外链 <a href="https://example.com/news" target="_blank">新闻</a>，
+                  站内 <a href="forum.php?mod=viewthread&amp;tid=123&amp;page=2&amp;mobile=2">另一帖</a>。
+                  裸链 https://gaoloumi.cc/thread-456-3-1.html 。
+                </div>
+              </div>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val d = Parser.threadDetail(Jsoup.parse(html, "https://gaoloumi.cc/"), 1)
+        val links = d.posts.first().segments.filterIsInstance<Seg.Link>()
+        println("links=$links")
+        assertEquals(3, links.size)
+
+        val external = links.first { it.text == "新闻" }
+        assertEquals("https://example.com/news", external.url)
+        assertNull("外站链接不能走内部导航", external.thread)
+
+        val internal = links.first { it.text == "另一帖" }
+        assertEquals("https://gaoloumi.cc/forum.php?mod=viewthread&tid=123&page=2&mobile=2", internal.url)
+        assertEquals(ThreadLinkTarget(123, 2), internal.thread)
+
+        val bare = links.first { it.url.contains("thread-456") }
+        assertEquals("裸链尾随句号不能进 URL", "https://gaoloumi.cc/thread-456-3-1.html", bare.url)
+        assertEquals(ThreadLinkTarget(456, 3), bare.thread)
+    }
+
+    @Test
+    fun `只有本站帖子地址才被识别为内部导航`() {
+        assertEquals(
+            ThreadLinkTarget(123, 2),
+            parseThreadLink("https://www.gaoloumi.cc/forum.php?mod=viewthread&tid=123&page=2"),
+        )
+        assertEquals(ThreadLinkTarget(456, 3), parseThreadLink("https://gaoloumi.cc/thread-456-3-1.html"))
+        assertNull(parseThreadLink("https://example.com/forum.php?mod=viewthread&tid=123"))
+        assertNull(parseThreadLink("https://gaoloumi.cc/forum.php?mod=forumdisplay&fid=30"))
     }
 }

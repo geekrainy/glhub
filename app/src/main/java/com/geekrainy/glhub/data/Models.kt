@@ -1,9 +1,11 @@
 package com.geekrainy.glhub.data
 
 import androidx.compose.runtime.Immutable
+import java.net.URI
+import java.net.URLDecoder
 
 /**
- * 帖子正文片段：文本 / 图片 / 引用块。
+ * 帖子正文片段：文本 / 图片 / 引用块 / 链接。
  *
  * 全部模型都标了 [Immutable]：列表是按 key 复用的，只有 Compose 认为参数「稳定」时才会跳过
  * 未变化的 item；不标的话每次 `threads` 列表换一个新实例（翻页、筛选、刷新）都会把屏幕内
@@ -19,6 +21,53 @@ sealed interface Seg {
 
     @Immutable
     data class Quote(val text: String) : Seg
+
+    /**
+     * 正文里的超链接。[text] 是页面显示的文字，[url] 是绝对地址。
+     *
+     * [thread] 非空表示这是本站帖子地址，点击应走应用内导航而不是浏览器；
+     * 解析时就把目标 tid / 页码算好，UI 不需要再碰 URL 细节。
+     */
+    @Immutable
+    data class Link(
+        val text: String,
+        val url: String,
+        val thread: ThreadLinkTarget? = null,
+    ) : Seg
+}
+
+/** 本站帖子链接的落点。页码缺省为第一页。 */
+@Immutable
+data class ThreadLinkTarget(val tid: Long, val page: Int = 1)
+
+/**
+ * 判断一个地址是否是本站帖子（Discuz 动态 / 静态两种形式都支持）。
+ * 故意只认 gaoloumi.cc 及其子域，避免把外站的 `?tid=` 链接误当成站内帖子。
+ */
+fun parseThreadLink(url: String): ThreadLinkTarget? {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return null
+    val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
+    if (host != "gaoloumi.cc" && !host.endsWith(".gaoloumi.cc")) return null
+
+    fun queryParam(name: String): String? {
+        val raw = uri.rawQuery ?: return null
+        val value = Regex("(?:^|&)$name=([^&]+)").find(raw)?.groupValues?.get(1) ?: return null
+        return runCatching { URLDecoder.decode(value, "UTF-8") }.getOrNull()
+    }
+
+    val path = uri.path.orEmpty()
+    if (path.endsWith("forum.php") && queryParam("mod") == "viewthread") {
+        val tid = queryParam("tid")?.toLongOrNull() ?: return null
+        val page = queryParam("page")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        return ThreadLinkTarget(tid, page)
+    }
+    // 静态化地址：/thread-123-1-1.html，中间那段是页码
+    Regex("""/thread-(\d+)(?:-(\d+))?-\d+\.html""").find(path)?.let { m ->
+        val tid = m.groupValues[1].toLongOrNull() ?: return null
+        val page = m.groupValues[2].toIntOrNull()?.coerceAtLeast(1) ?: 1
+        return ThreadLinkTarget(tid, page)
+    }
+    return null
 }
 
 /**
@@ -53,6 +102,8 @@ data class Forum(
     val threads: String? = null,
     val posts: String? = null,
     val lastPost: String? = null,
+    /** 板块新帖数（Discuz 的 span.num），null 表示站点没给 */
+    val newCount: String? = null,
 )
 
 @Immutable
@@ -117,6 +168,8 @@ data class ThreadDetail(
     val fid: Int? = null,
     val replies: String? = null,
     val views: String? = null,
+    /** 置顶 / 精华 一类的标签，和板块列表里用的是同一套文案；帖子页能解析到就带上，解析不到为空 */
+    val badges: List<String> = emptyList(),
     val posts: List<PostItem> = emptyList(),
     val page: Int = 1,
     val totalPages: Int = 1,

@@ -45,6 +45,21 @@ class Repo(context: Context) {
     val http = Http(CookieStore(context))
     val api = ForumApi(http, store)
 
+    /**
+     * 列表里看到的「置顶 / 精华」角标，按 tid 记一份。
+     *
+     * 帖子详情页的 HTML 并不带这些标记（这个站把「精华」直接写进了标题文字里），
+     * 所以从列表点进帖子时把列表上的角标顺手记下来，详情头部才有东西可显示；
+     * 只放内存，列表刷新时覆盖，退出应用就没了——本来也只是个显示用的提示。
+     */
+    private val threadBadges = java.util.concurrent.ConcurrentHashMap<Long, List<String>>()
+
+    fun rememberBadges(items: List<ThreadItem>) {
+        items.forEach { if (it.badges.isNotEmpty()) threadBadges[it.tid] = it.badges }
+    }
+
+    fun badgesOf(tid: Long): List<String> = threadBadges[tid].orEmpty()
+
     private val _login = MutableStateFlow(store.login)
     val login: StateFlow<LoginState?> = _login.asStateFlow()
 

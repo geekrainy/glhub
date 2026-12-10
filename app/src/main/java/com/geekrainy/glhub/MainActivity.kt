@@ -6,8 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -74,6 +77,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableSharedFlow
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -109,10 +113,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val mode by ThemePrefs.mode.collectAsState()
+            val accent by ThemePrefs.accent.collectAsState()
             val config = LocalConfiguration.current
             val systemDark = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
-            GlhubTheme(dark = ThemePrefs.isDark(mode, systemDark)) {
+            GlhubTheme(dark = ThemePrefs.isDark(mode, systemDark), accentArgb = accent) {
                 Surface(color = MaterialTheme.colorScheme.background) { AppRoot() }
             }
         }
@@ -143,6 +148,14 @@ private fun AppRoot() {
     val activityOwner = LocalViewModelStoreOwner.current
     val subs by repo.subs.collectAsState()
     val pinnedIds by repo.pinned.collectAsState()
+    // 导航图的起点固定为「论坛」：goTab 依赖 popUpTo(startDestinationId) 保留它。
+    // 有固定板块时，在启动副作用里跳到 pin/$fid，但把「论坛」留在栈底。
+    // 带实参的 "pin/123" 不能作为 startDestination（Navigation 按 "pin/{fid}" 匹配），
+    // 所以只能这样跳。只跳一次：运行中取消/新增固定板块不顶走当前页面。
+    // 重复点击「论坛 / 固定板块」时触发滚动到顶 + 刷新。用 SharedFlow 发一次性事件：
+    // 页面重建后重新 collect 不会收到过去发出的事件，避免切回 Tab 时误刷新。
+    val indexRefresh = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val pinRefresh = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val routeFid = entry?.arguments?.getInt("fid")
@@ -174,6 +187,16 @@ private fun AppRoot() {
     fun isSelected(tab: Tab): Boolean =
         if (tab.fid != null) route == "pin/{fid}" && routeFid == tab.fid else route == tab.route
 
+    // 启动时跳到固定板块（有 pin 时），只执行一次。
+    LaunchedEffect(Unit) {
+        pinnedIds.firstOrNull()?.let { fid ->
+            nav.navigate("pin/$fid") {
+                launchSingleTop = true
+                restoreState = false
+            }
+        }
+    }
+
     // 启动时校验一次登录态，Cookie 过期就自动变成未登录；顺带静默检查更新
     LaunchedEffect(Unit) {
         if (repo.login.value != null) {
@@ -200,10 +223,17 @@ private fun AppRoot() {
                         tabs = tabs,
                         selectedIndex = selectedIndex,
                         onSelect = { index ->
-                            // 已经在这个标签上就什么都不做：不再重新导航，
-                            // 页面不会被重建（也就不会重新请求、不会丢浏览状态），
-                            // 也不会再触发一次进场动画
-                            if (index != selectedIndex) nav.goTab(tabs[index].route)
+                            val tab = tabs[index]
+                            if (index != selectedIndex) {
+                                nav.goTab(tab.route)
+                            } else if (tab.fid != null) {
+                                // 重复点固定板块：当前内容滚到顶并刷新
+                                pinRefresh.tryEmit(Unit)
+                            } else if (tab.route == "index") {
+                                // 重复点论坛：同样滚到顶并刷新
+                                indexRefresh.tryEmit(Unit)
+                            }
+                            // 收藏 / 我的重复点击仍什么都不做
                         },
                     )
                 }
@@ -231,18 +261,21 @@ private fun AppRoot() {
                 sizeTransform = { null },
             ) {
             composable("index") {
-                ForumIndexScreen(onOpenForum = { fid -> nav.navigate("forum/$fid") })
+                ForumIndexScreen(
+                    onOpenForum = { fid -> nav.navigate("forum/$fid") },
+                    refresh = indexRefresh,
+                )
             }
             composable("subs") {
                 SubsScreen(
                     onOpenForum = { fid -> nav.navigate("forum/$fid") },
-                    onOpenThread = { tid -> nav.navigate("thread/$tid") },
+                    onOpenThread = { tid -> nav.openThread(tid) },
                 )
             }
             composable("me") {
                 ProfileScreen(
                     onLogin = { nav.navigate("login") },
-                    onOpenThread = { tid -> nav.navigate("thread/$tid") },
+                    onOpenThread = { tid -> nav.openThread(tid) },
                     onOpenPinnedForum = { fid -> nav.goTab("pin/$fid") },
                     onCheckUpdate = { repo.checkUpdate(force = true) },
                 )
@@ -259,8 +292,9 @@ private fun AppRoot() {
                     pinned = true,
                     initialName = forums.firstOrNull { it.fid == fid }?.name.orEmpty(),
                     vmOwner = activityOwner,
+                    refresh = pinRefresh,
                     onBack = {},
-                    onOpenThread = { tid -> nav.navigate("thread/$tid") },
+                    onOpenThread = { tid -> nav.openThread(tid) },
                     onOpenForum = { f -> nav.navigate("forum/$f") },
                 )
             }
@@ -272,19 +306,25 @@ private fun AppRoot() {
                 ForumScreen(
                     fid = fid,
                     onBack = { nav.popBackStack() },
-                    onOpenThread = { tid -> nav.navigate("thread/$tid") },
+                    onOpenThread = { tid -> nav.openThread(tid) },
                     onOpenForum = { f -> nav.navigate("forum/$f") },
                 )
             }
             composable(
-                route = "thread/{tid}",
-                arguments = listOf(navArgument("tid") { type = NavType.LongType })
+                route = "thread/{tid}?page={page}",
+                arguments = listOf(
+                    navArgument("tid") { type = NavType.LongType },
+                    navArgument("page") { type = NavType.IntType; defaultValue = 1 },
+                )
             ) { back ->
                 val tid = back.arguments?.getLong("tid") ?: 0L
+                val page = back.arguments?.getInt("page") ?: 1
                 ThreadScreen(
                     tid = tid,
+                    initialPage = page,
                     onBack = { nav.popBackStack() },
                     onLogin = { nav.navigate("login") },
+                    onOpenThread = { targetTid, targetPage -> nav.openThread(targetTid, targetPage) },
                 )
             }
             composable("login") {
@@ -382,17 +422,43 @@ private fun GlhubNavBar(
     val indicatorTopPx = with(density) { NavIndicatorTop.roundToPx() }
     val count = tabs.size
 
-    // 每个标签等宽，指示器按「选中项的槽位 + 居中偏移」算 x，切换时在槽位之间滑动
+    // 每个标签等宽，指示器按「选中项的槽位 + 居中偏移」算 x。
+    // 用 spring 而不是 tween：水滴挤压需要切换瞬间起速快、末尾带一点回弹。
+    val targetX = if (barWidth > 0 && count > 0) {
+        val slot = barWidth.toFloat() / count
+        slot * selectedIndex.coerceAtLeast(0) + (slot - indicatorWidthPx) / 2f
+    } else 0f
+    var lastIndex by remember { mutableIntStateOf(selectedIndex) }
+    var direction by remember { mutableIntStateOf(0) } // 1 向右，-1 向左
+    if (selectedIndex != lastIndex) {
+        direction = if (selectedIndex > lastIndex) 1 else -1
+        lastIndex = selectedIndex
+    }
     val indicatorX by animateFloatAsState(
-        targetValue = if (barWidth > 0 && count > 0) {
-            val slot = barWidth.toFloat() / count
-            slot * selectedIndex.coerceAtLeast(0) + (slot - indicatorWidthPx) / 2f
-        } else {
-            0f
-        },
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-        label = "nav-indicator",
+        targetValue = targetX,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "nav-indicator-x",
     )
+
+    // 挤压量 0..1：切换时瞬间拉满，再用弹性动画衰减回 0。
+    // 平移过程中 scaleX>1、scaleY<1，像水滴被拖过去；到终点弹回圆形。
+    val squeeze = remember { Animatable(0f) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex < 0) return@LaunchedEffect
+        squeeze.snapTo(0.92f)
+        squeeze.animateTo(
+            0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessLow,
+            ),
+        )
+    }
+    val squash = squeeze.value
+    val stretch = 1f + 0.5f * squash
 
     Box(
         Modifier
@@ -406,6 +472,15 @@ private fun GlhubNavBar(
                 Modifier
                     .offset { IntOffset(indicatorX.roundToInt(), indicatorTopPx) }
                     .size(NavIndicatorWidth, NavIndicatorHeight)
+                    .graphicsLayer {
+                        // 以移动方向为后端拉长：向右走时从左边拉伸（让右边缘先到），反之亦然
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(
+                            if (direction >= 0) 0f else 1f, 0.5f
+                        )
+                        scaleX = stretch
+                        // 垂直方向反向压缩，面积近似守恒
+                        scaleY = 1f - 0.30f * squash
+                    }
                     .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
             )
         }
@@ -598,4 +673,12 @@ private fun NavHostController.goTab(route: String) {
         launchSingleTop = true
         restoreState = false
     }
+}
+
+/**
+ * 打开帖子页。页码缺省写进 route，正文里的站内链接才能落到指定页；
+ * 从列表/收藏进来的普通入口一律第 1 页，仍是一次普通的 push，返回键自然回到来源页。
+ */
+private fun NavHostController.openThread(tid: Long, page: Int = 1) {
+    navigate("thread/$tid?page=${page.coerceAtLeast(1)}")
 }

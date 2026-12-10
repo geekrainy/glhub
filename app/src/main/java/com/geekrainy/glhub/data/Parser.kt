@@ -6,7 +6,23 @@ import java.net.URI
 
 object Parser {
 
+    /** 没套 <a> 的裸链接也要能点：Discuz 有时会把地址当纯文本吐出来 */
+    private val bareUrl = Regex("""https?://[^\s<>"'）】]+""")
+
     private fun num(s: String?): String? = s?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** 链接显示文字压成一行，避免锚文本里的换行把正文撑出莫名的空行 */
+    private fun linkLabel(s: String): String = s
+        .replace('\u00A0', ' ')
+        .replace('\u3000', ' ')
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    /** 中文标点紧跟 URL 时属于正文，不能算进地址里 */
+    private fun trimUrlTail(url: String): String = url.trimEnd(
+        '。', '，', '；', '：', '！', '？', '、', '.', ',', ';', ':', '!', '?',
+        ')', '（', '(', ']', '[', '}', '{', '"', '\'', '”', '“', '》', '《'
+    )
 
     /** 通用提示页文字（登录失败、收藏成功、板块不存在等） */
     fun notice(doc: Document): String? =
@@ -60,6 +76,8 @@ object Parser {
         val stats = li.select("em").map { em ->
             em.selectFirst("span[title]")?.attr("title") ?: em.text()
         }.filter { it.isNotBlank() && it != "/" }
+        // span.num 是 Discuz 给当前用户标的新帖数，没有就留空
+        val newCount = li.selectFirst("span.num")?.text()?.trim()?.takeIf { it.isNotBlank() && it != "0" }
         return Forum(
             fid = fid,
             name = nameEl.text().trim(),
@@ -67,6 +85,7 @@ object Parser {
             threads = stats.getOrNull(0),
             posts = stats.getOrNull(1),
             lastPost = stats.getOrNull(2),
+            newCount = newCount,
         )
     }
 
@@ -117,13 +136,22 @@ object Parser {
             )
         }.distinctBy { it.name }
 
+    /**
+     * 「置顶 / 精华」这类角标：Discuz 用 `span.icon_top`、`span.icon_jing` 承载，
+     * 列表页和帖子页共用同一套识别规则，两处显示才不会对不上。
+     */
+    private fun badgesOf(root: Element): List<String> = buildList {
+        root.select("span.icon_top, em.icon_top, span.icon_jing, em.icon_jing").forEach { el ->
+            val text = el.text().trim()
+            if (text.isNotEmpty() && !contains(text)) add(text)
+        }
+    }
+
     private fun parseThreadLi(li: Element): ThreadItem? {
         val titleEl = li.selectFirst("h3.bus_wtf_tt") ?: return null
         val anchor = li.selectFirst("a[href*=viewthread]") ?: return null
         val tid = hrefTid(anchor.attr("href")) ?: return null
-        val badges = mutableListOf<String>()
-        li.selectFirst("span.icon_top")?.text()?.takeIf { it.isNotBlank() }?.let { badges += it }
-        li.selectFirst("span.icon_jing")?.text()?.takeIf { it.isNotBlank() }?.let { badges += it }
+        val badges = badgesOf(li)
         val auth = li.selectFirst("div.auth")
         var views: String? = null
         var replies: String? = null
@@ -176,6 +204,9 @@ object Parser {
         }
         val formAction = doc.selectFirst("form#fastpostform")?.attr("action")
         val fid = hrefFid(formAction)
+        // 帖子页顶部偶尔也带「置顶 / 精华」标记（Discuz 的 icon_top / icon_jing 小图标），
+        // 有就带到头部，和板块列表保持一致的视觉语言；没有就空着（调用方会拿列表里记的那份补上）。
+        val badges = badgesOf(doc.selectFirst("div.bus_viewtt") ?: doc).ifEmpty { badgesOf(doc) }
         val formhash = doc.selectFirst("input[name=formhash]")?.attr("value")?.takeIf { it.isNotBlank() }
         val posts = doc.select("div.plc").mapNotNull { el ->
             val msg = el.selectFirst("div.message") ?: return@mapNotNull null
@@ -205,6 +236,7 @@ object Parser {
             fid = fid,
             replies = replies,
             views = views,
+            badges = badges,
             posts = posts,
             page = page,
             totalPages = total,
@@ -230,6 +262,18 @@ object Parser {
         val segs = mutableListOf<Seg>()
         val buf = StringBuilder()
 
+        fun appendText(t: String) {
+            if (t.isBlank()) return
+            var cursor = 0
+            for (m in bareUrl.findAll(t)) {
+                if (m.range.first > cursor) segs += Seg.Text(t.substring(cursor, m.range.first))
+                val url = trimUrlTail(m.value)
+                segs += Seg.Link(url, url, parseThreadLink(url))
+                cursor = m.range.last + 1
+            }
+            if (cursor < t.length) segs += Seg.Text(t.substring(cursor))
+        }
+
         fun flush() {
             if (buf.isNotEmpty()) {
                 val t = buf.toString()
@@ -237,7 +281,7 @@ object Parser {
                     .replace('\u3000', ' ')
                     .replace(Regex("[ \t]*\n[ \t\n]*"), "\n")
                     .trim()
-                if (t.isNotBlank()) segs += Seg.Text(t)
+                appendText(t)
                 buf.clear()
             }
         }
@@ -255,6 +299,25 @@ object Parser {
                                 .firstOrNull { it.isNotBlank() }
                             val url = abs(base, raw)
                             if (url != null && !isIcon(url)) segs += Seg.Image(url)
+                        }
+                        node.tagName() == "a" -> {
+                            val raw = node.attr("href").trim()
+                            val openable = raw.isNotBlank() &&
+                                !raw.startsWith("#") &&
+                                !raw.startsWith("javascript:", ignoreCase = true) &&
+                                !raw.startsWith("mailto:", ignoreCase = true) &&
+                                !raw.startsWith("tel:", ignoreCase = true)
+                            val href = if (openable) abs(base, raw) else null
+                            if (href != null && href.startsWith("http", ignoreCase = true)) {
+                                flush()
+                                val label = linkLabel(node.clone().apply { select("img").remove() }.text())
+                                    .ifBlank { node.attr("title").trim() }
+                                    .ifBlank { href }
+                                segs += Seg.Link(label, href, parseThreadLink(href))
+                            } else {
+                                // 锚点、js 伪协议之类的就当普通文字，别丢内容
+                                walk(node)
+                            }
                         }
                         node.hasClass("quote") -> {
                             flush()

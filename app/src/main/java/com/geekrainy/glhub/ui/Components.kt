@@ -8,6 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,9 +39,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,13 +73,22 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -384,6 +399,74 @@ fun Tag(text: String, color: Color, filled: Boolean = false) {
     }
 }
 
+/** 「置顶 / 精华 / 已读」角标配色：置顶最扎眼，精华次之，已读最弱 */
+@Composable
+fun badgeTint(text: String): Color = when {
+    text.contains("置顶") -> MaterialTheme.colorScheme.error
+    text.contains("精华") -> MaterialTheme.colorScheme.tertiary
+    text.contains("已读") -> MaterialTheme.colorScheme.outline
+    else -> MaterialTheme.colorScheme.secondary
+}
+
+/** 元信息里「图标 + 数量」：眼睛=浏览，气泡=回复，比文字更省地方也更好扫 */
+@Composable
+private fun MetaCount(icon: ImageVector, count: String) {
+    val tint = metaColor()
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
+    Spacer(Modifier.width(3.dp))
+    Text(count, fontSize = GlhubText.meta, color = tint, maxLines = 1, softWrap = false)
+}
+
+/**
+ * 帖子元信息行：作者 · 浏览 · 回复，右侧跟「置顶 / 精华 / 已读」角标。
+ *
+ * 板块列表和帖子详情头部共用这一个实现——两处样式必须完全一致，
+ * 所以作者名的主色调、圆点分隔、图标大小、角标位置都在这里收口。
+ */
+@Composable
+fun ThreadMetaLine(
+    author: String?,
+    views: String?,
+    replies: String?,
+    modifier: Modifier = Modifier,
+    badges: List<String> = emptyList(),
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    val tint = metaColor()
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (!author.isNullOrBlank()) {
+            Text(
+                author,
+                fontSize = GlhubText.meta,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text("  ·  ", fontSize = GlhubText.meta, color = tint)
+        }
+        if (views.isNullOrBlank() && replies.isNullOrBlank()) {
+            Spacer(Modifier.width(2.dp))
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!views.isNullOrBlank()) {
+                    MetaCount(Icons.Outlined.Visibility, views)
+                    Text("  ·  ", fontSize = GlhubText.meta, color = tint)
+                }
+                MetaCount(Icons.AutoMirrored.Outlined.Chat, replies ?: "0")
+            }
+        }
+        if (badges.isNotEmpty()) Spacer(Modifier.width(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            badges.forEach { Tag(it, badgeTint(it)) }
+        }
+        trailing()
+    }
+}
+
 @Composable
 fun LoadingBox(text: String = "正在加载…") {
     Column(
@@ -498,29 +581,120 @@ fun Avatar(url: String?, name: String, size: Int = 36) {
     }
 }
 
+private sealed interface BodyBlock {
+    /** 连续的文本/链接合成一段，链接才能在行内跟文字排在一起 */
+    data class Inline(val parts: List<Seg>) : BodyBlock
+    data class Quote(val text: String) : BodyBlock
+    data class Image(val url: String) : BodyBlock
+}
+
+private fun bodyBlocks(segments: List<Seg>): List<BodyBlock> {
+    val out = mutableListOf<BodyBlock>()
+    val inline = mutableListOf<Seg>()
+    fun flush() {
+        if (inline.isNotEmpty()) {
+            out += BodyBlock.Inline(inline.toList())
+            inline.clear()
+        }
+    }
+    segments.forEach { seg ->
+        when (seg) {
+            is Seg.Text, is Seg.Link -> inline += seg
+            is Seg.Quote -> { flush(); out += BodyBlock.Quote(seg.text) }
+            is Seg.Image -> { flush(); out += BodyBlock.Image(seg.url) }
+        }
+    }
+    flush()
+    return out
+}
+
+private const val LinkIconId = "link_open"
+
 /**
- * 帖子正文渲染：文本段落 + 图片 + 引用块。
+ * 一段正文里的文字 + 链接：链接用主题色下划线，并在结尾跟一个 14sp 的「打开」小图标。
+ * 图标和文字共用同一段 LinkAnnotation，所以点图标也能打开链接。
+ */
+@Composable
+private fun LinkifiedParagraph(
+    parts: List<Seg>,
+    onLinkClick: (Seg.Link) -> Unit,
+) {
+    val links = mutableListOf<Seg.Link>()
+    val annotated = buildAnnotatedString {
+        parts.forEach { part ->
+            when (part) {
+                is Seg.Text -> append(part.text)
+                is Seg.Link -> {
+                    val index = links.size
+                    links += part
+                    val start = length
+                    withStyle(
+                        SpanStyle(
+                            color = MaterialTheme.colorScheme.primary,
+                            textDecoration = TextDecoration.Underline,
+                        )
+                    ) { append(part.text) }
+                    appendInlineContent(LinkIconId, "↗")
+                    addLink(
+                        LinkAnnotation.Clickable(
+                            tag = "link-$index",
+                            linkInteractionListener = { links.getOrNull(index)?.let(onLinkClick) },
+                        ),
+                        start,
+                        length,
+                    )
+                }
+                else -> {}
+            }
+        }
+    }
+    val iconColor = MaterialTheme.colorScheme.primary
+    val inlineContent = remember(iconColor) {
+        mapOf(
+            LinkIconId to InlineTextContent(
+                Placeholder(14.sp, 14.sp, PlaceholderVerticalAlign.TextCenter)
+            ) {
+                Icon(
+                    Icons.Outlined.OpenInNew,
+                    contentDescription = null,
+                    tint = iconColor,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        )
+    }
+    BasicText(
+        text = annotated,
+        style = TextStyle(
+            fontSize = GlhubText.body,
+            lineHeight = GlhubText.bodyLine,
+            color = MaterialTheme.colorScheme.onSurface,
+        ),
+        inlineContent = inlineContent,
+    )
+}
+
+/**
+ * 帖子正文渲染：文本段落 + 图片 + 引用块 + 链接。
  * 阅读舒适度优先：正文 15sp / 25sp 行高，段间 10dp，引用块缩进并降低对比，图片圆角 12dp。
  *
- * [onImageClick] 传入时图片可点（点开全屏看图）；不传就是纯展示。
+ * [onImageClick] 传入时图片可点（点开全屏看图）；[onLinkClick] 由上层决定站内帖子走内部导航、
+ * 外站链接调用浏览器。
  */
 @Composable
 fun PostBody(
     segments: List<Seg>,
     modifier: Modifier = Modifier,
     onImageClick: (String) -> Unit = {},
+    onLinkClick: (Seg.Link) -> Unit = {},
 ) {
+    val blocks = remember(segments) { bodyBlocks(segments) }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        segments.forEach { seg ->
-            when (seg) {
-                is Seg.Text -> Text(
-                    text = seg.text,
-                    fontSize = GlhubText.body,
-                    lineHeight = GlhubText.bodyLine,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+        blocks.forEach { block ->
+            when (block) {
+                is BodyBlock.Inline -> LinkifiedParagraph(block.parts, onLinkClick)
 
-                is Seg.Quote -> Surface(
+                is BodyBlock.Quote -> Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -533,7 +707,7 @@ fun PostBody(
                                 .background(MaterialTheme.colorScheme.outline)
                         )
                         Text(
-                            seg.text,
+                            block.text,
                             modifier = Modifier.padding(horizontal = 12.dp),
                             fontSize = GlhubText.secondary,
                             lineHeight = 21.sp,
@@ -544,16 +718,16 @@ fun PostBody(
                     }
                 }
 
-                is Seg.Image -> {
+                is BodyBlock.Image -> {
                     val ctx = LocalContext.current
                     // 加载失败后点一下重试：换一个新的内存缓存 key，让 Coil 重新发请求
                     //（失败结果不会被缓存，但同一个 model 不会重新请求，必须让 model 变化）
-                    var retry by remember(seg.url) { mutableIntStateOf(0) }
-                    val request = remember(seg.url, retry) {
+                    var retry by remember(block.url) { mutableIntStateOf(0) }
+                    val request = remember(block.url, retry) {
                         ImageRequest.Builder(ctx)
-                            .data(seg.url)
+                            .data(block.url)
                             .crossfade(true)
-                            .memoryCacheKey(if (retry == 0) null else "${seg.url}#retry$retry")
+                            .memoryCacheKey(if (retry == 0) null else "${block.url}#retry$retry")
                             .build()
                     }
                     SubcomposeAsyncImage(
@@ -564,7 +738,7 @@ fun PostBody(
                             .fillMaxWidth()
                             .heightIn(min = 60.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onImageClick(seg.url) },
+                            .clickable { onImageClick(block.url) },
                         // 加载中给一块闪动骨架，而不是一片空白（论坛图片通常几百 KB，弱网下要等好几秒）
                         loading = { ImageSkeleton(Modifier.fillMaxWidth().height(180.dp)) },
                         error = { ImageFailedBox(onRetry = { retry++ }) },

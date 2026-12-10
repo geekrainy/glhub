@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import kotlinx.coroutines.flow.Flow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -42,13 +43,23 @@ import com.geekrainy.glhub.vm.appVm
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ForumIndexScreen(onOpenForum: (Int) -> Unit) {
+fun ForumIndexScreen(
+    onOpenForum: (Int) -> Unit,
+    /** 重复点击「论坛」Tab 时收到的一次性事件：滚到顶并刷新 */
+    refresh: Flow<Unit> = kotlinx.coroutines.flow.emptyFlow(),
+) {
     val vm: ForumIndexVm = viewModel(factory = appVm { ForumIndexVm(it) })
     val repo = rememberRepo()
     val subs by repo.subs.collectAsState()
     val ctx = LocalContext.current
 
     LaunchedEffect(Unit) { vm.ensureLoaded() }
+    LaunchedEffect(refresh) {
+        refresh.collect {
+            runCatching { vm.listState.animateScrollToItem(0) }
+            vm.load(true)
+        }
+    }
 
     GlhubScaffold(
         title = "GLHub",
@@ -166,13 +177,20 @@ private fun ForumRow(forum: Forum, isSub: Boolean, onClick: () -> Unit, onToggle
         ForumIcon(forum, 36)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                forum.name,
-                fontSize = GlhubText.title,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    forum.name,
+                    fontSize = GlhubText.title,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (!forum.newCount.isNullOrBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    Tag("新 ${forum.newCount}", MaterialTheme.colorScheme.primary)
+                }
+            }
             Spacer(Modifier.size(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("主题 ${forum.threads ?: "-"}", fontSize = GlhubText.meta, color = metaColor())

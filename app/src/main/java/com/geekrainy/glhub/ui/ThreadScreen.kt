@@ -25,12 +25,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bookmark
@@ -86,20 +87,32 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
-    val vm: ThreadVm = viewModel(key = "thread-$tid", factory = appVm { ThreadVm(it, tid) })
+fun ThreadScreen(
+    tid: Long,
+    onBack: () -> Unit,
+    onLogin: () -> Unit,
+    /** 正文里的本站帖子链接：[onOpenThread](tid, page)，由导航层压入新的帖子页 */
+    onOpenThread: (Long, Int) -> Unit = { _, _ -> },
+    /** 从链接进入时指定的起始页；普通入口和返回都是 1 */
+    initialPage: Int = 1,
+) {
+    // key 带上页码：同一帖子从不同页码链接进来是独立的一次浏览，不能复用旧的状态
+    val vm: ThreadVm = viewModel(key = "thread-$tid-$initialPage", factory = appVm { ThreadVm(it, tid) })
     val repo = rememberRepo()
     val login by repo.login.collectAsState()
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    // 滚动位置挂在 ViewModel 上：顺着帖子内链接跳到别的帖子再返回，原帖子仍停在原处
+    val listState = vm.listState
 
     // 回复面板：默认收起，点右下角悬浮按钮才弹出，点面板外或下滑收起
     var replyOpen by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val inputFocus = remember { FocusRequester() }
 
-    LaunchedEffect(tid) { vm.ensureLoaded() }
+    LaunchedEffect(tid, initialPage) {
+        if (initialPage > 1 && vm.posts.isEmpty()) vm.load(initialPage) else vm.ensureLoaded()
+    }
     LaunchedEffect(vm.toast) {
         vm.toast?.let {
             ctx.toast(it)
@@ -134,10 +147,24 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
     /** 回帖目标楼层：null 表示普通回帖（回复主帖），非空表示回复这一层 */
     var replyTarget by remember { mutableStateOf<PostItem?>(null) }
 
-    // 切到倒序时，若这篇帖子有多页且末页还没加载，直接跳到末页——倒序的意义就是先看最新
+    val onLinkClick: (Seg.Link) -> Unit = { link ->
+        val target = link.thread
+        if (target != null) onOpenThread(target.tid, target.page) else ctx.openUrl(link.url)
+    }
+
+    // 翻页：跳到目标页并回到顶部。正序/倒序下「上一页/下一页」都按页码语义（page±1），
+    // 因为页码胶囊显示的就是实际页码，按钮方向要和它一致。
+    val onStepPage: (Int) -> Unit = { target ->
+        if (target in 1..vm.totalPages && target != vm.page) {
+            vm.goPage(target)
+            scope.launch { runCatching { listState.animateScrollToItem(0) } }
+        }
+    }
+
+    // 切换排序时把当前页重置到合理的一端：正序→第一页，最新在前→最后一页。
+    // 重置由 ViewModel.setDesc 统一处理（同时决定是否重新请求），这里只负责回到顶部。
     val onToggleDesc: (Boolean) -> Unit = { next ->
         vm.setDesc(next)
-        if (next && vm.totalPages > 1) ctx.toast("已切到倒序，并跳到最后一页")
         scope.launch {
             delay(120)
             runCatching { listState.scrollToItem(0) }
@@ -208,7 +235,9 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                         page = vm.page,
                         totalPages = vm.totalPages,
                         desc = desc,
+                        newReplies = vm.newReplies,
                         onJump = { jumpOpen = true },
+                        onStepPage = onStepPage,
                         onToggleDesc = onToggleDesc,
                     )
 
@@ -230,6 +259,7 @@ fun ThreadScreen(tid: Long, onBack: () -> Unit, onLogin: () -> Unit) {
                             PostCard(
                                 entry.post,
                                 onImageClick = { viewerUrl = it },
+                                onLinkClick = onLinkClick,
                                 onLongPress = { actionPost = it },
                             )
                         }
@@ -353,7 +383,9 @@ private fun ThreadHeader(
     page: Int,
     totalPages: Int,
     desc: Boolean,
+    newReplies: Int,
     onJump: () -> Unit,
+    onStepPage: (Int) -> Unit,
     onToggleDesc: (Boolean) -> Unit,
 ) {
     Column(
@@ -372,23 +404,49 @@ private fun ThreadHeader(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(8.dp))
-        // 第一行：回复数 + 浏览数
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Tag("${detail.replies ?: "0"} 回复", MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(6.dp))
-            Tag("${detail.views ?: "0"} 浏览", MaterialTheme.colorScheme.tertiary)
+        // 元信息行：和板块列表用的是同一个组件——作者名主色、浏览/回复换成小图标、右侧跟角标。
+        // 楼主就是本页第一层楼的作者；正文里的链接从这里进入时拿不到角标，解析到就显示。
+        ThreadMetaLine(
+            author = detail.posts.firstOrNull()?.author?.takeIf { it.isNotBlank() },
+            views = detail.views,
+            replies = detail.replies ?: "0",
+            badges = detail.badges,
+        ) {
+            if (newReplies > 0) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "新回复 $newReplies 条",
+                    fontSize = GlhubText.meta,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
-        // 第二行：页码（跳页入口）+ 排序切换。
-        // 之前把回复/浏览/页码/排序挤在一行，帖子数据一长排序胶囊就被挤成竖排文字，所以拆成两行。
+        // 第二行：排序在左、分页器在右；翻页按钮放大到 34dp，手指点击更稳。
         Row(verticalAlignment = Alignment.CenterVertically) {
+            OrderChip(desc = desc, onToggle = onToggleDesc)
+            Spacer(Modifier.weight(1f))
+            PageStepButton(
+                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                label = "上一页",
+                enabled = page > 1,
+                onClick = { onStepPage(page - 1) }
+            )
+            Spacer(Modifier.width(4.dp))
             PageChip(
                 current = page,
                 total = totalPages,
                 onClick = if (totalPages > 1) onJump else null
             )
-            Spacer(Modifier.weight(1f))
-            OrderChip(desc = desc, onToggle = onToggleDesc)
+            Spacer(Modifier.width(4.dp))
+            PageStepButton(
+                icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                label = "下一页",
+                enabled = page < totalPages,
+                onClick = { onStepPage(page + 1) }
+            )
         }
         if (!detail.notice.isNullOrBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -399,6 +457,32 @@ private fun ThreadHeader(
                 color = MaterialTheme.colorScheme.error
             )
         }
+    }
+}
+
+/** 上一页 / 下一页小按钮：到边界时置灰不可点 */
+@Composable
+private fun PageStepButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(accent.copy(alpha = if (enabled) 0.10f else 0.04f))
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (enabled) accent else MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
@@ -470,6 +554,7 @@ private fun OrderChip(desc: Boolean, onToggle: (Boolean) -> Unit) {
 private fun PostCard(
     post: PostItem,
     onImageClick: (String) -> Unit = {},
+    onLinkClick: (Seg.Link) -> Unit = {},
     onLongPress: (PostItem) -> Unit = {},
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -504,6 +589,7 @@ private fun PostCard(
                     Text(
                         post.author,
                         fontSize = GlhubText.secondary,
+                        lineHeight = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -514,11 +600,15 @@ private fun PostCard(
                         Tag("楼主", MaterialTheme.colorScheme.primary)
                     }
                 }
-                Spacer(Modifier.height(2.dp))
+                // 作者名和「楼层 · 时间」贴紧一点：两行加起来要压住 36dp 的头像高度，
+                // 否则文字比头像高，行内会显得上下都在漏空。
                 Text(
                     listOfNotNull(post.floor, post.date).joinToString("  ·  "),
                     fontSize = GlhubText.tag,
-                    color = metaColor()
+                    lineHeight = 15.sp,
+                    color = metaColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -526,7 +616,7 @@ private fun PostCard(
         if (post.segments.isEmpty()) {
             Text("（内容为空或需要登录查看）", fontSize = GlhubText.meta, color = metaColor())
         } else {
-            PostBody(post.segments, onImageClick = onImageClick)
+            PostBody(post.segments, onImageClick = onImageClick, onLinkClick = onLinkClick)
         }
     }
 }
@@ -745,6 +835,7 @@ private fun PostItem.plainText(): String = segments.joinToString("\n") { seg ->
         is Seg.Text -> seg.text
         is Seg.Quote -> seg.text
         is Seg.Image -> seg.url
+        is Seg.Link -> if (seg.text == seg.url) seg.url else "${seg.text} ${seg.url}"
     }
 }.trim()
 

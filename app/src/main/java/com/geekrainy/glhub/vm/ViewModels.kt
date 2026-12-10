@@ -184,6 +184,7 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
                     if (resolved.isNotEmpty()) types = resolved
                 }
                 rawThreads = p.threads
+                repo.rememberBadges(p.threads)
                 applyStickyFilter()
                 page = p.page
                 totalPages = p.totalPages
@@ -258,6 +259,7 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
             runCatching { repo.api.forumPage(fid, page + 1, filter.typeId, filter.sort) }
                 .onSuccess { p ->
                     rawThreads = rawThreads + p.threads.filterNot { t -> rawThreads.any { it.tid == t.tid } }
+                    repo.rememberBadges(p.threads)
                     applyStickyFilter()
                     page = p.page
                     totalPages = p.totalPages
@@ -314,6 +316,12 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
 }
 
 class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
+    /**
+     * 滚动位置跟着 ViewModel 走：顺着正文里的本站链接跳到另一帖再返回时，
+     * 原帖子页会重新组合，`rememberLazyListState()` 的位置会丢。
+     */
+    val listState = LazyListState()
+
     /** 最近一次请求到的页面信息（标题、回复数、面包屑、formhash 等） */
     var detail by mutableStateOf<ThreadDetail?>(null); private set
     /** 当前展示的楼层（可能跨多页，按展示顺序排好） */
@@ -334,6 +342,10 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     var guestLoaded by mutableStateOf(false); private set
     /** 至少完成过一次请求，用来区分「还没开始」和「确实没有内容」 */
     var loaded by mutableStateOf(false); private set
+    /** 进入帖子时相对上次访问的新回复数；0 表示没有新回复或首次访问 */
+    var newReplies by mutableStateOf(0); private set
+    /** 新回复数只在首次加载时算一次，翻页/刷新不重复捕获 */
+    private var newRepliesCaptured = false
     private var loadJob: Job? = null
     private var loadSeq = 0
     /** 倒序模式下是否已经自动翻到过末页（只在首次进入时做一次） */
@@ -379,7 +391,8 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
         loadJob = viewModelScope.launch {
             try {
                 val d = repo.api.thread(tid, target)
-                detail = d
+                // 帖子页解析不到角标时，用列表里记下的那份顶着，头部才和列表长得一样
+                detail = if (d.badges.isEmpty()) d.copy(badges = repo.badgesOf(tid)) else d
                 totalPages = d.totalPages
                 page = d.page
                 pages.clear()
@@ -388,6 +401,14 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
                 guestLoaded = repo.login.value == null
                 subscribed = repo.isThreadSub(tid)
                 repo.pushHistory(ThreadItem(tid = tid, title = d.title, author = d.posts.firstOrNull()?.author))
+                // 进入帖子这一刻，先算出相对上次访问的新回复数，再更新已读记录。
+                // 只算一次：翻页/刷新会再走这里，但不能把「本次进入的新回复」覆盖成 0。
+                if (!newRepliesCaptured) {
+                    newRepliesCaptured = true
+                    val now = d.replies?.filter { it.isDigit() }?.toIntOrNull()
+                    val seen = repo.visited.value[tid]
+                    if (now != null && seen != null) newReplies = (now - seen).coerceAtLeast(0)
+                }
                 // 记下「看过 + 当时的回复数」，列表据此把帖子标成已读；有新回复后会自动变回未读
                 repo.markVisited(tid, d.replies?.filter { it.isDigit() }?.toIntOrNull() ?: -1)
                 // 倒序模式下，首次进来应该看最新回复：先在首页拿到总页数，再自动翻到末页。
@@ -440,15 +461,21 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     }
 
     /**
-     * 切换回复排序。倒序的意义是「先看最新」，所以切过去时如果末页还没加载就跳到末页。
-     * 已经加载过的页直接重排，不需要重新请求。
+     * 切换回复排序，并把当前页重置到合理的一端：
+     * 楼层正序 → 第一页，最新在前（倒序） → 最后一页。
+     * 目标页已加载就直接定位并重排；没加载过才重新请求。
      */
     fun setDesc(next: Boolean) {
         if (desc == next) return
         desc = next
         repo.setThreadDesc(next)
-        rebuild()
-        if (next && totalPages > 1 && !pages.containsKey(totalPages)) load(totalPages)
+        val target = if (next) totalPages else 1
+        if (totalPages > 1 && !pages.containsKey(target)) {
+            load(target)
+        } else {
+            if (totalPages > 1) page = target
+            rebuild()
+        }
     }
 
     /** 登录态由游客变为已登录时重新拉一次，把游客看不到的图片/附件显示出来 */

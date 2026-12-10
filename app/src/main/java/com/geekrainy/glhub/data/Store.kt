@@ -75,7 +75,10 @@ class Store(context: Context) {
     companion object {
         const val MAX_PINNED = 1
 
-        /** 已访问记录上限，够用又不至于把 SharedPreferences 撑大 */
+        /** 「最近浏览」最多保留条数 */
+        const val MAX_HISTORY = 10
+
+        /** 已访问标记上限：只用于列表的已读判定，与最近浏览分开 */
         const val MAX_VISITED = 500
     }
 
@@ -156,7 +159,7 @@ class Store(context: Context) {
     }.getOrDefault(emptyList())
 
     fun pushHistory(t: ThreadItem) {
-        val list = (listOf(t) + history().filterNot { it.tid == t.tid }).take(40)
+        val list = (listOf(t) + history().filterNot { it.tid == t.tid }).take(MAX_HISTORY)
         val arr = JSONArray()
         list.forEach { arr.put(JSONObject().put("tid", it.tid).put("title", it.title).put("author", it.author ?: "")) }
         prefs.edit().putString("history", arr.toString()).apply()

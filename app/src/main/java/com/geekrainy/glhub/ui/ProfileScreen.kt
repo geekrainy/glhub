@@ -1,6 +1,7 @@
 package com.geekrainy.glhub.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
@@ -30,6 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,9 +51,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,11 +82,9 @@ fun ProfileScreen(
     val update by repo.update.collectAsState()
     val ctx = LocalContext.current
     val mode by ThemePrefs.mode.collectAsState()
+    val accent by ThemePrefs.accent.collectAsState()
     var autoUpdate by remember { mutableStateOf(repo.store.autoUpdateCheck) }
 
-    val config = LocalConfiguration.current
-    val systemDark = (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-        android.content.res.Configuration.UI_MODE_NIGHT_YES
     var history by remember { mutableStateOf(repo.history()) }
     val versionName = remember(ctx) {
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
@@ -140,19 +143,14 @@ fun ProfileScreen(
 
             item {
                 GlhubCard {
-                    SectionTitle("深色模式")
-                    Spacer(Modifier.height(4.dp))
+                    SectionTitle("外观")
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        when (mode) {
-                            ThemePrefs.Mode.SYSTEM ->
-                                "跟随系统 · ${ThemePrefs.followsSystem(mode, systemDark)}"
-                            ThemePrefs.Mode.LIGHT -> "始终使用浅色界面"
-                            ThemePrefs.Mode.DARK -> "始终使用深色界面"
-                        },
-                        fontSize = GlhubText.meta,
+                        "深浅模式",
+                        fontSize = GlhubText.tag,
                         color = metaColor()
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ThemePrefs.Mode.entries.forEach { m ->
                             FilterChip(
@@ -182,6 +180,36 @@ fun ProfileScreen(
                                     borderColor = MaterialTheme.colorScheme.outlineVariant,
                                     selectedBorderColor = MaterialTheme.colorScheme.primaryContainer
                                 )
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "高亮色",
+                        fontSize = GlhubText.tag,
+                        color = metaColor()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    // 色板单行：默认 + 几个代表性 App 品牌色。选中项用白色环形标记。
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AccentSwatch(
+                            color = Color(0xFF12628F),
+                            selected = accent == null,
+                            label = "默认",
+                            onClick = { ThemePrefs.setAccent(null) }
+                        )
+                        AccentPresets.colors.forEach { c ->
+                            AccentSwatch(
+                                color = Color(c.argb),
+                                selected = accent == c.argb,
+                                label = c.name,
+                                onClick = { ThemePrefs.setAccent(c.argb) }
                             )
                         }
                     }
@@ -254,7 +282,7 @@ fun ProfileScreen(
                             modifier = Modifier.padding(vertical = 10.dp)
                         )
                     } else {
-                        history.take(12).forEach { t ->
+                        history.take(com.geekrainy.glhub.data.Store.MAX_HISTORY).forEach { t ->
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -378,6 +406,43 @@ fun ProfileScreen(
 
             item { Spacer(Modifier.height(20.dp)) }
         }
+    }
+
+}
+
+/**
+ * 单个主题色圆点。选中时用一个白色圆环套在色点外圈（与色点之间留一圈卡片底色），
+ * 未选中时只有纯色点。
+ */
+@Composable
+private fun AccentSwatch(
+    color: Color,
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+) {
+    androidx.compose.material3.IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(44.dp)
+            .semantics { contentDescription = label }
+    ) {
+        Box(
+            Modifier
+                .size(if (selected) 40.dp else 32.dp)
+                .clip(CircleShape)
+                // 外描边衬托白色环，否则白环落在白卡片上看不出来
+                .then(
+                    if (selected) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    else Modifier
+                )
+                .padding(if (selected) 3.dp else 0.dp)
+                .clip(CircleShape)
+                .background(if (selected) Color.White else Color.Transparent)
+                .padding(if (selected) 2.5.dp else 0.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
     }
 }
 
