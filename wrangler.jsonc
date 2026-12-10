@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  // 官网部署为 Workers 静态资源（不是 Pages）。
+  // name 必须与 Cloudflare 后台已有的 Worker 名一致，否则会新建一个同名之外的 Worker。
+  "name": "glhub",
+  "compatibility_date": "2026-01-01",
+  "assets": {
+    "directory": "./site",
+    // 站内全是静态文件，不写 Worker 脚本：命中文件直接返回，未命中走 404 页
+    "not_found_handling": "404-page"
+  }
+}

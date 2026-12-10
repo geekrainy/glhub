@@ -1,6 +1,6 @@
 name: Deploy Site
 
-# 只负责把 site/ 部署到 Cloudflare Pages，可以不发版单独验证。
+# 把 site/ 部署到 Cloudflare Workers 静态资源。可以不发版单独验证。
 # 发版时由 Build 工作流自己部署（update.json 要跟着 Release 走）。
 on:
   push:
@@ -8,6 +8,7 @@ on:
     paths:
       - 'site/**'
       - 'scripts/gen-update-json.mjs'
+      - 'wrangler.jsonc'
       - '.github/workflows/deploy-site.yml'
       - '.github/workflows/build.yml'
   workflow_dispatch:
@@ -19,7 +20,6 @@ on:
 permissions:
   contents: read
   statuses: write
-  deployments: write
 
 concurrency:
   group: deploy-site
@@ -51,6 +51,7 @@ jobs:
             exit 1
           fi
           echo "清单版本：$(jq -r '.version' site/update.json)"
+          # 校验值清单也放到站点上，页面里的链接才不会 404
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/${{ github.repository }}/releases/tags/v$(jq -r '.version' site/update.json)" \
             | jq -r '.assets[] | select(.name=="SHA256SUMS.txt") | .browser_download_url' \
@@ -61,66 +62,27 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          CF_WORKER: ${{ vars.CLOUDFLARE_WORKER_NAME }}
         run: |
           echo "CLOUDFLARE_API_TOKEN 长度: ${#CF_TOKEN}"
           echo "CLOUDFLARE_ACCOUNT_ID 长度: ${#CF_ACCOUNT}"
-          echo "CLOUDFLARE_PAGES_PROJECT: '${CF_PROJECT}'"
-          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ] || [ -z "$CF_PROJECT" ]; then
-            echo "::error title=Cloudflare 配置缺失::检查 secrets(CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID) 与 variables(CLOUDFLARE_PAGES_PROJECT)"
+          echo "CLOUDFLARE_WORKER_NAME: '${CF_WORKER}'"
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ] || [ -z "$CF_WORKER" ]; then
+            echo "::error title=Cloudflare 配置缺失::需要 secrets(CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID) 与 variables(CLOUDFLARE_WORKER_NAME)"
             exit 1
           fi
-
-      - name: 部署到 Cloudflare Pages
-        env:
-          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # 诊断结果同时写到 commit status，这样在只有读权限的地方也能看到原因
-          report() {
-            echo "$1"
-            body=$(printf '{"state":"%s","context":"cloudflare-config","description":"%s"}' \
-              "$2" "$(echo "$1" | head -c 120 | tr -d '"' | tr '\n' ' ')")
-            curl -s -o /dev/null -X POST \
-              -H "Authorization: Bearer ${GH_TOKEN}" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
-              -d "$body" || true
-          }
-
-          echo "token: ${#CF_TOKEN} 字符 | account: ${#CF_ACCOUNT} 字符 | project: ${#CF_PROJECT} 字符 (${CF_PROJECT})"
-          missing=""
-          [ -z "$CF_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN"
-          [ -z "$CF_ACCOUNT" ] && missing="$missing CLOUDFLARE_ACCOUNT_ID"
-          [ -z "$CF_PROJECT" ] && missing="$missing CLOUDFLARE_PAGES_PROJECT"
-          if [ -n "$missing" ]; then
-            report "缺少配置:$missing" failure
+          # wrangler.jsonc 里的 name 必须和后台 Worker 同名，否则会部署成一个新 Worker
+          jq_name=$(grep -v '^\s*//' wrangler.jsonc | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).name))")
+          if [ "$jq_name" != "$CF_WORKER" ]; then
+            echo "::error title=Worker 名称不一致::wrangler.jsonc 里是 '${jq_name}'，变量里是 '${CF_WORKER}'，请改成一致"
             exit 1
           fi
+          echo "名称一致：${jq_name}"
 
-          verify=$(curl -sS "https://api.cloudflare.com/client/v4/user/tokens/verify" \
-            -H "Authorization: Bearer ${CF_TOKEN}")
-          if ! echo "$verify" | jq -e '.success == true' > /dev/null; then
-            report "Token 校验失败: $(echo "$verify" | jq -c '.errors // .' | head -c 120)" failure
-            exit 1
-          fi
-
-          # 项目名是否存在于该账户下
-          names=$(curl -sS "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects" \
-            -H "Authorization: Bearer ${CF_TOKEN}" | jq -r '[.result[]?.name] | join(",")')
-          if ! echo ",$names," | grep -q ",${CF_PROJECT},"; then
-            report "项目 ${CF_PROJECT} 不在该账户下，现有:[${names}]" failure
-            exit 1
-          fi
-          report "配置校验通过（项目 ${CF_PROJECT}）" success
-
-      # 用官方 wrangler 部署：它自己处理上传令牌与文件清单，比手写 multipart 稳
-      - name: wrangler pages deploy
+      - name: 用 wrangler 部署静态资源
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy site --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main --commit-dirty=true
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+          command: deploy
+          gitHubToken: ${{ github.token }}

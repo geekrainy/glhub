@@ -203,30 +203,28 @@ jobs:
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          CF_WORKER: ${{ vars.CLOUDFLARE_WORKER_NAME }}
         run: |
-          echo "token: ${#CF_TOKEN} 字符 | account: ${#CF_ACCOUNT} 字符 | project: ${#CF_PROJECT} 字符 (${CF_PROJECT})"
+          echo "CLOUDFLARE_WORKER_NAME: '${CF_WORKER}'"
           missing=""
-          [ -z "$CF_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN(secret)"
-          [ -z "$CF_ACCOUNT" ] && missing="$missing CLOUDFLARE_ACCOUNT_ID(secret)"
-          [ -z "$CF_PROJECT" ] && missing="$missing CLOUDFLARE_PAGES_PROJECT(variable)"
+          [ -z "$CF_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -z "$CF_ACCOUNT" ] && missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          [ -z "$CF_WORKER" ] && missing="$missing CLOUDFLARE_WORKER_NAME"
           if [ -n "$missing" ]; then
             echo "::error title=Cloudflare 配置缺失::缺少:$missing"
             exit 1
           fi
-          verify=$(curl -sS "https://api.cloudflare.com/client/v4/user/tokens/verify" \
-            -H "Authorization: Bearer ${CF_TOKEN}")
-          if ! echo "$verify" | jq -e '.success == true' > /dev/null; then
-            echo "::error title=Cloudflare Token 无效::$(echo "$verify" | jq -c '.errors // .' | head -c 400)"
+          jq_name=$(grep -v '^\s*//' wrangler.jsonc | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).name))")
+          if [ "$jq_name" != "$CF_WORKER" ]; then
+            echo "::error title=Worker 名称不一致::wrangler.jsonc 是 '${jq_name}'，变量是 '${CF_WORKER}'"
             exit 1
           fi
-          echo "token 校验通过"
 
-      # 官方 wrangler：自己处理上传令牌与文件清单，比手写 multipart 稳
-      - name: 部署到 Cloudflare Pages
+      # Workers 静态资源：site/ 目录直接作为 assets 上传
+      - name: 部署到 Cloudflare（Workers 静态资源）
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy site --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main --commit-dirty=true
-          gitHubToken: ${{ secrets.GITHUB_TOKEN }}
+          command: deploy
+          gitHubToken: ${{ github.token }}
