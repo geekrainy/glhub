@@ -13,7 +13,7 @@
  *
  * 用法：
  *   node scripts/gen-update-json.mjs --tag v1.5.3 --repo geekrainy/glhub \
- *        --out site/update.json [--base https://glhub.pages.dev/] [--site-download]
+ *        --out site/update.json [--base https://glhub.geekrainy.com/] [--site-download]
  *
  * 只依赖 Node 内置能力，不装任何包。
  */
@@ -33,7 +33,7 @@ function arg(name, fallback = '') {
 
 const tag = arg('tag').replace(/^v/, '');
 const repo = arg('repo', 'geekrainy/glhub');
-const base = arg('base', 'https://glhub.pages.dev/').replace(/\/?$/, '/');
+const base = arg('base', 'https://glhub.geekrainy.com/').replace(/\/?$/, '/');
 const out = resolve(root, arg('out', 'site/update.json'));
 const siteDownload = process.argv.includes('--site-download');
 

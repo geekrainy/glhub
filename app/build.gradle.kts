@@ -12,8 +12,8 @@ val keystoreProps = Properties().apply {
 }
 
 /** 版本号集中在这里，供 defaultConfig 与产物命名共用 */
-val appVersionName = "1.5.4"
-val appVersionCode = 16
+val appVersionName = "1.5.5"
+val appVersionCode = 17
 
 android {
     namespace = "com.geekrainy.glhub"
@@ -31,8 +31,8 @@ android {
         //  - SITE_API：Cloudflare 官网的静态清单，国内访问更稳，默认优先走它
         //  - SITE_URL：官网首页，下载失败时打开用
         //  - RELEASE_API：GitHub Releases 接口，官网不可用时兜底
-        buildConfigField("String", "SITE_API", "\"https://glhub.pages.dev/update.json\"")
-        buildConfigField("String", "SITE_URL", "\"https://glhub.pages.dev/\"")
+        buildConfigField("String", "SITE_API", "\"https://glhub.geekrainy.com/update.json\"")
+        buildConfigField("String", "SITE_URL", "\"https://glhub.geekrainy.com/\"")
         buildConfigField(
             "String",
             "RELEASE_API",

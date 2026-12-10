@@ -106,12 +106,12 @@ class UpdateTest {
               "name": "glhub v1.5.3",
               "body": "## 1.5.3 — 2026-12-10\n\n- 修复登录",
               "published_at": "2026-12-10T07:16:46Z",
-              "page": "https://glhub.pages.dev/",
+              "page": "https://glhub.geekrainy.com/",
               "assets": [
-                {"name": "glhub-1.5.3-arm64-v8a.apk", "url": "https://glhub.pages.dev/releases/glhub-1.5.3-arm64-v8a.apk", "size": 12582912},
-                {"name": "glhub-1.5.3-x86.apk", "url": "https://glhub.pages.dev/releases/glhub-1.5.3-x86.apk", "size": 12582912},
-                {"name": "glhub-1.5.3-x86_64.apk", "url": "https://glhub.pages.dev/releases/glhub-1.5.3-x86_64.apk", "size": 12582912},
-                {"name": "glhub-1.5.3-universal.apk", "url": "https://glhub.pages.dev/releases/glhub-1.5.3-universal.apk", "size": 12582912}
+                {"name": "glhub-1.5.3-arm64-v8a.apk", "url": "https://glhub.geekrainy.com/releases/glhub-1.5.3-arm64-v8a.apk", "size": 12582912},
+                {"name": "glhub-1.5.3-x86.apk", "url": "https://glhub.geekrainy.com/releases/glhub-1.5.3-x86.apk", "size": 12582912},
+                {"name": "glhub-1.5.3-x86_64.apk", "url": "https://glhub.geekrainy.com/releases/glhub-1.5.3-x86_64.apk", "size": 12582912},
+                {"name": "glhub-1.5.3-universal.apk", "url": "https://glhub.geekrainy.com/releases/glhub-1.5.3-universal.apk", "size": 12582912}
               ]
             }
         """.trimIndent()
@@ -120,9 +120,9 @@ class UpdateTest {
         assertTrue(ok is com.geekrainy.glhub.data.ReleaseResult.Ok)
         val info = (ok as com.geekrainy.glhub.data.ReleaseResult.Ok).info
         assertEquals("1.5.3", info.version)
-        assertEquals("https://glhub.pages.dev/", info.pageUrl)
+        assertEquals("https://glhub.geekrainy.com/", info.pageUrl)
         assertEquals("arm64 手机应拿到 arm64 包", "glhub-1.5.3-arm64-v8a.apk", info.apkName)
-        assertEquals("https://glhub.pages.dev/releases/glhub-1.5.3-arm64-v8a.apk", info.apkUrl)
+        assertEquals("https://glhub.geekrainy.com/releases/glhub-1.5.3-arm64-v8a.apk", info.apkUrl)
         assertEquals(12582912L, info.apkSize)
         assertTrue("更新说明要带上", info.notes.contains("修复登录"))
 

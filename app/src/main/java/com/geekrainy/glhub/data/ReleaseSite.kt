@@ -43,8 +43,8 @@ enum class ReleaseSource(val label: String) {
         fun of(name: String?): ReleaseSource? =
             name?.let { n -> entries.firstOrNull { it.name == n } }
 
-        private const val FALLBACK_SITE_API = "https://glhub.pages.dev/update.json"
-        private const val FALLBACK_SITE_URL = "https://glhub.pages.dev/"
+        private const val FALLBACK_SITE_API = "https://glhub.geekrainy.com/update.json"
+        private const val FALLBACK_SITE_URL = "https://glhub.geekrainy.com/"
         private const val FALLBACK_RELEASE_API = "https://api.github.com/repos/geekrainy/glhub/releases/latest"
         private const val FALLBACK_RELEASES_PAGE = "https://github.com/geekrainy/glhub/releases"
     }

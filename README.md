@@ -131,11 +131,11 @@ keyPassword=...
 | --- | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | Secret | 具备 `Cloudflare Pages: Edit` 权限的 API Token |
 | `CLOUDFLARE_ACCOUNT_ID` | Secret | Cloudflare 账户 ID |
-| `CLOUDFLARE_PAGES_PROJECT` | Variable | Pages 项目名（直传项目的域名是 `<项目名>.pages.dev`） |
+| `CLOUDFLARE_PAGES_PROJECT` | Variable | Pages 项目名（官网通过自定义域 `glhub.geekrainy.com` 访问） |
 
 推送 `v*` 标签后，release job 会依次：创建 Release → `scripts/gen-update-json.mjs` 生成 `site/update.json`（版本、各架构安装包地址与体积、更新说明）→ 通过 Pages 的直传接口部署整站。三个变量缺任意一个时只打印 warning 跳过部署，不影响 Release。
 
-> 官网地址写死在编译期常量里（`app/build.gradle.kts` 的 `SITE_API` / `SITE_URL`），默认 `https://glhub.pages.dev/`。换成自己的域名时改这两处即可；`RELEASE_API`（GitHub）作为兜底保留。
+> 官网地址写死在编译期常量里（`app/build.gradle.kts` 的 `SITE_API` / `SITE_URL`），默认 `https://glhub.geekrainy.com/`。换成自己的域名时改这两处即可；`RELEASE_API`（GitHub）作为兜底保留。
 
 本地预览官网：
 
@@ -185,7 +185,7 @@ app/src/main/java/com/geekrainy/glhub/
 - **编码**：站点 `Content-Type` 声明 UTF-8，但模板 `meta` 里写的是 GBK，客户端以响应头为准并做多编码尝试与替换字符检测。
 - **图片**：附件与头像有防盗链/需登录，Coil 复用同一 OkHttp 实例，自动携带 Cookie 与 `Referer: https://gaoloumi.cc/`。
 - **底栏固定**：使用单一参数化路由 `pin/{fid}` + `navArgument`。若按板块动态注册 `composable("pin/$fid")`，导航图会在固定瞬间重建并把页面弹回首页。
-- **更新检测**：优先 GET 官网的 `https://glhub.pages.dev/update.json`（Cloudflare 托管，国内访问比 GitHub 稳），失败再回退 `https://api.github.com/repos/geekrainy/glhub/releases/latest`（带 `User-Agent`，否则 403）。两份数据结构字段对齐（`tag_name` / `name` / `body` / `assets[]{name,url,size}`），官网清单的 `assets[].url` 由发布脚本写入；客户端按 `Build.SUPPORTED_ABIS` 顺序匹配文件名里的架构，匹配不到才回退 `universal`；版本号去掉 `v` 前缀后按数字段比较，预发布与构建元数据后缀不参与比较。接口 404 表示还没有发布版本，界面上显示「仓库暂无发布版本」而不是报错。地址可通过 `SITE_API` / `SITE_URL` / `RELEASE_API` 三个编译期常量替换。
+- **更新检测**：优先 GET 官网的 `https://glhub.geekrainy.com/update.json`（Cloudflare 托管，国内访问比 GitHub 稳），失败再回退 `https://api.github.com/repos/geekrainy/glhub/releases/latest`（带 `User-Agent`，否则 403）。两份数据结构字段对齐（`tag_name` / `name` / `body` / `assets[]{name,url,size}`），官网清单的 `assets[].url` 由发布脚本写入；客户端按 `Build.SUPPORTED_ABIS` 顺序匹配文件名里的架构，匹配不到才回退 `universal`；版本号去掉 `v` 前缀后按数字段比较，预发布与构建元数据后缀不参与比较。接口 404 表示还没有发布版本，界面上显示「仓库暂无发布版本」而不是报错。地址可通过 `SITE_API` / `SITE_URL` / `RELEASE_API` 三个编译期常量替换。
 
 ## 已知限制
 
