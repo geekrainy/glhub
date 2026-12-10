@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const FALLBACK_VERSION = '1.5.3';
+  const FALLBACK_VERSION = '1.5.5';
   const ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86', 'universal'];
   // ARM 手机的优先级；PC/模拟器优先 x86_64
   const ARM_ORDER = ['arm64-v8a', 'armeabi-v7a'];

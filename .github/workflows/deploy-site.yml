@@ -1,0 +1,112 @@
+name: Deploy Site
+
+# 只负责把 site/ 部署到 Cloudflare Pages，可以不发版单独验证。
+# 发版时由 Build 工作流自己部署（update.json 要跟着 Release 走）。
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'scripts/gen-update-json.mjs'
+      - '.github/workflows/deploy-site.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '用哪个版本生成 update.json（留空则沿用仓库里已有的）'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: 部署官网
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 生成官网更新清单
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          # 指定了 tag 就用它重新生成，否则沿用仓库里的 update.json
+          if [ -n "$TAG" ]; then
+            node scripts/gen-update-json.mjs \
+              --tag "$TAG" \
+              --repo "${{ github.repository }}" \
+              --out site/update.json
+          fi
+          if [ ! -f site/update.json ]; then
+            echo "::error title=缺少清单::site/update.json 不存在，请在手动运行时指定 tag"
+            exit 1
+          fi
+          echo "清单版本：$(jq -r '.version' site/update.json)"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/v$(jq -r '.version' site/update.json)" \
+            | jq -r '.assets[] | select(.name=="SHA256SUMS.txt") | .browser_download_url' \
+            | head -1 | xargs -r curl -fsSL -o site/SHA256SUMS.txt
+          ls -la site
+
+      - name: 部署到 Cloudflare Pages
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+        run: |
+          echo "token: ${#CF_TOKEN} 字符 | account: ${#CF_ACCOUNT} 字符 | project: ${#CF_PROJECT} 字符 (${CF_PROJECT})"
+          missing=""
+          [ -z "$CF_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN(secret)"
+          [ -z "$CF_ACCOUNT" ] && missing="$missing CLOUDFLARE_ACCOUNT_ID(secret)"
+          [ -z "$CF_PROJECT" ] && missing="$missing CLOUDFLARE_PAGES_PROJECT(variable)"
+          if [ -n "$missing" ]; then
+            echo "::error title=Cloudflare 配置缺失::缺少:$missing"
+            exit 1
+          fi
+
+          verify=$(curl -sS "https://api.cloudflare.com/client/v4/user/tokens/verify" \
+            -H "Authorization: Bearer ${CF_TOKEN}")
+          if ! echo "$verify" | jq -e '.success == true' > /dev/null; then
+            echo "::error title=Cloudflare Token 无效::$(echo "$verify" | jq -c '.errors // .')"
+            exit 1
+          fi
+          echo "token 校验通过"
+
+          echo "账户下的项目："
+          curl -sS "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects" \
+            -H "Authorization: Bearer ${CF_TOKEN}" \
+            | jq -r '.result[]?.name // empty' | sed 's/^/  - /'
+
+          SHA=$(git rev-parse HEAD)
+          cd site
+          HTTP=$(curl -sS -w '%{http_code}' -o /tmp/cf-deploy.json -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/pages/projects/${CF_PROJECT}/deployments" \
+            -H "Authorization: Bearer ${CF_TOKEN}" \
+            -F "branch=main" \
+            -F "commit_hash=${SHA}" \
+            -F "commit_message=${GITHUB_REF_NAME}" \
+            -F "file=@index.html;type=text/html" \
+            -F "file=@style.css;type=text/css" \
+            -F "file=@app.js;type=application/javascript" \
+            -F "file=@update.json;type=application/json" \
+            -F "file=@SHA256SUMS.txt;type=text/plain" \
+            -F "file=@img/icon.png;type=image/png" \
+            -F "file=@img/home.png;type=image/png" \
+            -F "file=@img/forum.png;type=image/png" \
+            -F "file=@img/thread.png;type=image/png" \
+            -F "file=@img/me.png;type=image/png" \
+            -F "file=@img/dark.png;type=image/png")
+          cd ..
+          if [ "$HTTP" != "200" ]; then
+            echo "::error title=Cloudflare 部署失败::HTTP ${HTTP}"
+            cat /tmp/cf-deploy.json
+            exit 1
+          fi
+          echo "部署地址：$(jq -r '.result.url // "-"' /tmp/cf-deploy.json)"
+          echo "关键文件数：$(jq -r '.result.files_count // .result.latest_stage.name // "-"' /tmp/cf-deploy.json)"
