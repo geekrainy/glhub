@@ -132,6 +132,37 @@ class UpdateTest {
     }
 
     @Test
+    fun prefersSiteDownloadAndKeepsGithubMirror() {
+        // 官网清单：url 指向站点，mirror 指向 GitHub，应用应优先用站点地址
+        val json = """
+            {
+              "version": "1.5.6",
+              "tag": "v1.5.6",
+              "page": "https://glhub.geekrainy.com/",
+              "release_url": "https://github.com/geekrainy/glhub/releases/tag/v1.5.6",
+              "assets": [
+                {"name": "glhub-1.5.6-arm64-v8a.apk",
+                 "url": "https://glhub.geekrainy.com/releases/glhub-1.5.6-arm64-v8a.apk",
+                 "mirror": "https://github.com/geekrainy/glhub/releases/download/v1.5.6/glhub-1.5.6-arm64-v8a.apk",
+                 "size": 12582912}
+              ]
+            }
+        """.trimIndent()
+
+        val ok = ReleaseApi.parse(json, listOf("arm64-v8a")) as com.geekrainy.glhub.data.ReleaseResult.Ok
+        assertEquals(
+            "主地址必须是站点",
+            "https://glhub.geekrainy.com/releases/glhub-1.5.6-arm64-v8a.apk",
+            ok.info.apkUrl,
+        )
+        assertTrue("备用地址应指向 GitHub", ok.info.apkMirror!!.contains("github.com"))
+        assertEquals(
+            "https://github.com/geekrainy/glhub/releases/tag/v1.5.6",
+            ok.info.releaseUrl,
+        )
+    }
+
+    @Test
     fun siteManifestMarkedUnpublishedIsNoRelease() {
         val json = """{"version":"1.5.3","tag":"v1.5.3","published":false,"assets":[]}"""
         assertTrue(ReleaseApi.parse(json, listOf("arm64-v8a")) is com.geekrainy.glhub.data.ReleaseResult.NoRelease)

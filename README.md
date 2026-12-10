@@ -135,10 +135,14 @@ keyPassword=...
 | `CLOUDFLARE_ACCOUNT_ID` | Secret | Cloudflare 账户 ID（32 位十六进制） |
 | `CLOUDFLARE_WORKER_NAME` | Variable | Worker 名称，**必须与 `wrangler.jsonc` 的 `name` 一致** |
 
-推送 `v*` 标签后，release job 会依次：创建 Release → `scripts/gen-update-json.mjs` 生成 `site/update.json`（版本、各架构安装包地址与体积、更新说明）→ `wrangler deploy` 上传静态资源。三项配置缺任意一项都会显式失败并提示缺哪个。
+推送 `v*` 标签后，release job 会依次：创建 Release → 用 `scripts/fetch-release-assets.mjs` 把这一版的安装包下到 `site/releases/` → `scripts/gen-update-json.mjs` 生成 `site/update.json`（下载地址指向站点，GitHub 直链放进 `mirror` 作为备用）→ `wrangler deploy` 上传。三项配置缺任意一项都会显式失败并提示缺哪个。
+
+站点只保留**当前版本**的安装包（换版时清掉旧的），避免版本越积越多。Cloudflare 的限制是单文件 25 MiB、每版本 20000 个文件，一个版本约 60 MB（5 个 APK）远在范围内。
 
 只改官网、不发版时，`.github/workflows/deploy-site.yml` 会在 `site/` 有变更时单独部署一次；也可以手动触发并指定 `tag` 重新生成清单。
 
+> 应用的「检查更新」优先读站点清单，`apkUrl` 即站点上的安装包；失败时回退 GitHub。
+>
 > 官网地址写死在编译期常量里（`app/build.gradle.kts` 的 `SITE_API` / `SITE_URL`），目前是 `https://glhub.geekrainy.com/`。换域名时改这两处即可；`RELEASE_API`（GitHub）作为兜底保留。
 
 本地预览官网：

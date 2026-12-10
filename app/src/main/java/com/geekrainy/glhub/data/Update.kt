@@ -20,6 +20,10 @@ data class ReleaseInfo(
     val apkName: String = "",
     /** 该包适用的架构，universal 包为「通用」 */
     val apkArch: String = "",
+    /** 备用下载地址（官网缺文件时回退到 GitHub） */
+    val apkMirror: String? = null,
+    /** 这一版在 GitHub 上的发布页 */
+    val releaseUrl: String = "",
 ) {
     /** 更新说明可能很长，弹窗里截断，避免撑爆布局 */
     fun shortNotes(limit: Int = 2600): String {
@@ -28,8 +32,13 @@ data class ReleaseInfo(
     }
 }
 
-/** Release 里的一个附件 */
-data class ReleaseAsset(val name: String, val url: String, val size: Long)
+/** Release 里的一个附件。[mirror] 是备用下载地址（官网缺文件时用 GitHub） */
+data class ReleaseAsset(
+    val name: String,
+    val url: String,
+    val size: Long,
+    val mirror: String? = null,
+)
 
 sealed interface ReleaseResult {
     data class Ok(val info: ReleaseInfo) : ReleaseResult
@@ -127,12 +136,16 @@ object ReleaseApi {
         if (arr != null) {
             for (i in 0 until arr.length()) {
                 val a = arr.optJSONObject(i) ?: continue
+                // 官网清单里 url 指向本站（带 mirror 指向 GitHub），优先用它；
+                // GitHub 接口只有 browser_download_url
+                val siteUrl = a.optString("url").takeIf { it.isNotBlank() }
+                val ghUrl = a.optString("browser_download_url").takeIf { it.isNotBlank() }
                 assets += ReleaseAsset(
                     name = a.optString("name"),
-                    // GitHub 用 browser_download_url，官网清单用 url，两者都认
-                    url = a.optString("browser_download_url")
-                        .ifBlank { a.optString("url") },
+                    url = siteUrl ?: ghUrl.orEmpty(),
                     size = a.optLong("size"),
+                    // 备用地址：官网文件缺失时（如站点还没同步到这一版）可回退
+                    mirror = a.optString("mirror").takeIf { it.isNotBlank() } ?: ghUrl,
                 )
             }
         }
@@ -152,6 +165,10 @@ object ReleaseApi {
                 apkSize = apk?.size ?: 0L,
                 apkName = apk?.name.orEmpty(),
                 apkArch = archOf(apk),
+                apkMirror = apk?.mirror,
+                // 官网清单里另有 release_url 指向这一版 GitHub 发布页
+                releaseUrl = json.optString("release_url")
+                    .ifBlank { json.optString("html_url") },
             )
         )
     }

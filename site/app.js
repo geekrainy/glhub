@@ -61,6 +61,10 @@
     const dateEl = $('dl-date');
     if (dateEl) dateEl.textContent = fmtDate(data.published_at);
 
+    // GitHub 备用下载：指向这一版的 Release 页面，主下载始终走本站
+    const gh = $('dl-github');
+    if (gh && data.release_url) gh.href = data.release_url;
+
     // 主按钮：直接下当前设备最合适的包
     const preferred = detectPreferred(assets);
     const primary = $('dl-primary');
@@ -88,7 +92,17 @@
       a.textContent = hit.name;
       a.setAttribute('download', '');
       const size = fmtSize(hit.size);
-      if (size && a.parentElement) a.parentElement.title = size;
+      if (size) {
+        const td = a.parentElement;
+        if (td && !td.querySelector('.size')) {
+          const span = document.createElement('span');
+          span.className = 'size';
+          span.textContent = size;
+          td.appendChild(span);
+        }
+      }
+      // 备用地址放 title，鼠标悬停能看到 GitHub 直链
+      if (hit.mirror) a.title = '备用地址：' + hit.mirror;
     }
   }
 

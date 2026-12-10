@@ -184,6 +184,17 @@ jobs:
       # ---- 官网（Cloudflare Pages）----
       # 每次打 tag 顺带把官网重新部署一次：update.json 里的版本、下载地址、
       # 更新说明都跟着这次 Release 走，应用内「检查更新」默认读它。
+      # 站点自己托管安装包：国内用户下载不必经过 GitHub，GitHub 只作备用
+      - name: 同步安装包到官网
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/fetch-release-assets.mjs \
+            --tag "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --dir site/releases
+          ls -lh site/releases
+
       - name: 生成官网更新清单
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -197,7 +208,7 @@ jobs:
             | jq -r '.assets[] | select(.name=="SHA256SUMS.txt") | .browser_download_url' \
             | head -1 | xargs -r curl -fsSL -o site/SHA256SUMS.txt
           echo "--- update.json ---"
-          head -20 site/update.json
+          jq -r '.version, (.assets[] | "\(.name) → \(.url)")' site/update.json
 
       - name: 校验 Cloudflare 配置
         env:

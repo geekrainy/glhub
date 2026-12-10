@@ -34,29 +34,39 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v5
 
-      - name: 生成官网更新清单
+      - name: 同步安装包与更新清单
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          # 指定了 tag 就用它重新生成，否则沿用仓库里的 update.json
+          # 指定了 tag 就重新同步安装包并重算清单，否则沿用仓库里的
           if [ -n "$TAG" ]; then
+            node scripts/fetch-release-assets.mjs \
+              --tag "$TAG" --repo "${{ github.repository }}" --dir site/releases
             node scripts/gen-update-json.mjs \
-              --tag "$TAG" \
-              --repo "${{ github.repository }}" \
-              --out site/update.json
+              --tag "$TAG" --repo "${{ github.repository }}" --out site/update.json
           fi
           if [ ! -f site/update.json ]; then
             echo "::error title=缺少清单::site/update.json 不存在，请在手动运行时指定 tag"
             exit 1
           fi
-          echo "清单版本：$(jq -r '.version' site/update.json)"
+          ver=$(jq -r '.version' site/update.json)
+          echo "清单版本：$ver"
           # 校验值清单也放到站点上，页面里的链接才不会 404
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/v$(jq -r '.version' site/update.json)" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/v${ver}" \
             | jq -r '.assets[] | select(.name=="SHA256SUMS.txt") | .browser_download_url' \
             | head -1 | xargs -r curl -fsSL -o site/SHA256SUMS.txt
-          ls -la site
+          # 清单里若指向本站，确认对应文件确实在 releases/ 下，否则部署出去就是死链
+          for u in $(jq -r '.assets[].url' site/update.json); do
+            case "$u" in
+              *'/releases/'*)
+                f="site/releases/${u##*/}"
+                [ -f "$f" ] || { echo "::error title=缺少安装包::清单指向 $u，但 $f 不存在"; exit 1; }
+                ;;
+            esac
+          done
+          ls -lh site/releases || true
 
       - name: 检查 Cloudflare 配置是否就位
         env:
