@@ -55,14 +55,38 @@ class Store(context: Context) {
      * 底栏固定的板块。只保留一个，且固定后排在底栏第一位——
      * 底栏位置本来就紧张，多个固定板块会把「论坛/收藏/我的」挤成省略号。
      * 旧版本可能存了多个，这里 take(1) 顺手把历史数据收敛成一个。
+     *
+     * 板块名跟着固定记录一起存：固定和订阅是两件独立的事，
+     * 不能再去订阅列表里反查名字——那样退订之后底栏就找不回这个板块了。
      */
-    fun pinned(): List<Int> = runCatching {
-        (prefs.getString("pinned", "") ?: "").split(',')
-            .mapNotNull { it.trim().toIntOrNull() }.distinct().take(MAX_PINNED)
+    fun pinned(): List<Forum> = runCatching {
+        val raw = prefs.getString(KEY_PINNED, null)
+        if (!raw.isNullOrBlank()) {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                Forum(
+                    fid = o.getInt("fid"),
+                    name = o.optString("name"),
+                    icon = o.optString("icon").ifBlank { null },
+                )
+            }.distinctBy { it.fid }.take(MAX_PINNED)
+        } else {
+            // 旧版本固定的是 fid 逗号串（当时固定前必须先订阅），从订阅里补上名字后升级
+            val subs = subs().forums
+            (prefs.getString(KEY_PINNED_LEGACY, "") ?: "")
+                .split(',').mapNotNull { it.trim().toIntOrNull() }
+                .distinct().take(MAX_PINNED)
+                .map { fid -> Forum(fid = fid, name = subs.firstOrNull { it.fid == fid }?.name.orEmpty()) }
+        }
     }.getOrDefault(emptyList())
 
-    fun savePinned(list: List<Int>) {
-        prefs.edit().putString("pinned", list.distinct().take(MAX_PINNED).joinToString(",")).apply()
+    fun savePinned(list: List<Forum>) {
+        val arr = JSONArray()
+        list.distinctBy { it.fid }.take(MAX_PINNED).forEach {
+            arr.put(JSONObject().put("fid", it.fid).put("name", it.name).put("icon", it.icon ?: ""))
+        }
+        prefs.edit().putString(KEY_PINNED, arr.toString()).remove(KEY_PINNED_LEGACY).apply()
     }
 
     /** 帖子回复是否倒序展示（最新回复在最上面） */
@@ -74,6 +98,12 @@ class Store(context: Context) {
 
     companion object {
         const val MAX_PINNED = 1
+
+        /** 固定板块（JSON 数组：fid / name / icon） */
+        private const val KEY_PINNED = "pinned_forums"
+
+        /** 旧版本的固定记录（fid 逗号串），只用于读取时迁移 */
+        private const val KEY_PINNED_LEGACY = "pinned"
 
         /** 「最近浏览」最多保留条数 */
         const val MAX_HISTORY = 10
@@ -128,8 +158,7 @@ class Store(context: Context) {
         val exists = s.forums.any { it.fid == forum.fid }
         val list = if (exists) s.forums.filterNot { it.fid == forum.fid } else listOf(forum) + s.forums
         saveSubs(s.copy(forums = list))
-        // 取消订阅时一并从底栏移除
-        if (exists) savePinned(pinned().filterNot { it == forum.fid })
+        // 只动订阅：固定（底栏入口）是另一个独立设定，取消订阅不连带取消固定
         return !exists
     }
 

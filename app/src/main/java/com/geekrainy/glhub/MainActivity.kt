@@ -3,6 +3,7 @@ package com.geekrainy.glhub
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
@@ -146,8 +147,7 @@ private fun AppRoot() {
     // 固定板块的 ViewModel 挂在 Activity 上：底栏切换会把它的导航条目弹掉重建，
     // 挂在条目上就会连数据一起丢（切回来又重新请求、滚动位置也回顶）。
     val activityOwner = LocalViewModelStoreOwner.current
-    val subs by repo.subs.collectAsState()
-    val pinnedIds by repo.pinned.collectAsState()
+    val pinnedForums by repo.pinned.collectAsState()
     // 导航图的起点固定为「论坛」：goTab 依赖 popUpTo(startDestinationId) 保留它。
     // 有固定板块时，在启动副作用里跳到 pin/$fid，但把「论坛」留在栈底。
     // 带实参的 "pin/123" 不能作为 startDestination（Navigation 按 "pin/{fid}" 匹配），
@@ -167,12 +167,10 @@ private fun AppRoot() {
     var autoShownFor by remember { mutableStateOf<String?>(null) }
 
     // 底栏 = 已固定板块（最多一个，排首位）+ 论坛 + 收藏 + 我的
-    val pinnedForums = pinnedIds
-        .mapNotNull { id -> subs.forums.firstOrNull { it.fid == id } }
-        .take(Store.MAX_PINNED)
+    // 固定记录自带板块名，不再依赖订阅列表——取消订阅后底栏这一项仍然在
     val tabs = buildList {
-        pinnedForums.forEach { f ->
-            add(Tab("pin/${f.fid}", f.name, glyph = f.name.take(1), fid = f.fid))
+        pinnedForums.take(Store.MAX_PINNED).forEach { f ->
+            add(Tab("pin/${f.fid}", f.name.ifBlank { "板块" }, glyph = f.name.take(1).takeIf { it.isNotBlank() }, fid = f.fid))
         }
         add(Tab("index", "论坛", Icons.Outlined.Forum, Icons.Filled.Forum))
         add(Tab("subs", "收藏", Icons.Outlined.Bookmarks, Icons.Filled.Bookmarks))
@@ -188,9 +186,13 @@ private fun AppRoot() {
         if (tab.fid != null) route == "pin/{fid}" && routeFid == tab.fid else route == tab.route
 
     // 启动时跳到固定板块（有 pin 时），只执行一次。
+    // 这一趟是压在「论坛」之上的，于是固定板块实际上成了首页（它也是底栏第一个标签）。
+    // pinIsHome 记住这件事：此时按返回应该直接退出，而不是先把栈底的论坛导航露出来。
+    // 用户一旦切到别的标签，这个语义就结束（之后从固定板块返回回到论坛是合理的）。
+    var pinIsHome by remember { mutableStateOf(pinnedForums.isNotEmpty()) }
     LaunchedEffect(Unit) {
-        pinnedIds.firstOrNull()?.let { fid ->
-            nav.navigate("pin/$fid") {
+        pinnedForums.firstOrNull()?.let { forum ->
+            nav.navigate("pin/${forum.fid}") {
                 launchSingleTop = true
                 restoreState = false
             }
@@ -223,6 +225,8 @@ private fun AppRoot() {
                         onSelect = { index ->
                             val tab = tabs[index]
                             if (index != selectedIndex) {
+                                // 离开启动时停留的固定板块，它就不再是「首页」了
+                                pinIsHome = false
                                 nav.goTab(tab.route)
                             } else if (tab.fid != null) {
                                 // 重复点固定板块：当前内容滚到顶并刷新
@@ -284,14 +288,13 @@ private fun AppRoot() {
                 arguments = listOf(navArgument("fid") { type = NavType.IntType })
             ) { back ->
                 val fid = back.arguments?.getInt("fid") ?: 0
-                val forums = repo.subs.collectAsState().value.forums
                 ForumScreen(
                     fid = fid,
                     pinned = true,
-                    initialName = forums.firstOrNull { it.fid == fid }?.name.orEmpty(),
+                    initialName = pinnedForums.firstOrNull { it.fid == fid }?.name.orEmpty(),
                     vmOwner = activityOwner,
                     refresh = pinRefresh,
-                    onBack = {},
+                    onBack = { nav.popBackStack() },
                     onOpenThread = { tid -> nav.openThread(tid) },
                     onOpenForum = { f -> nav.navigate("forum/$f") },
                 )
@@ -330,6 +333,16 @@ private fun AppRoot() {
             }
             }
         }
+    }
+
+    // 启动直接停在固定板块上时，它就是这个 App 的首页：按返回直接退出。
+    // 不处理的话会先弹掉固定板块、露出栈底留着的论坛导航，得按两次才退得出去。
+    // 只有「启动时那一个、且现在仍固定在底栏」才这么算：用户切过标签、或者这个板块
+    // 已经被取消固定，就回到普通页面语义（交给 Navigation 自己处理）。
+    val startupPinStillHome = pinIsHome && route == "pin/{fid}" && routeFid != null &&
+        pinnedForums.any { it.fid == routeFid }
+    BackHandler(enabled = startupPinStillHome) {
+        (ctx as? android.app.Activity)?.finish()
     }
 
     val foundInfo = (update as? UpdateState.Found)?.info

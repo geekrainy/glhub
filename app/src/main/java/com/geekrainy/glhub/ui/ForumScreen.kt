@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.geekrainy.glhub.data.Forum
 import com.geekrainy.glhub.data.SortMode
 import com.geekrainy.glhub.data.ThreadItem
 import com.geekrainy.glhub.data.seenWithoutNewReplies
@@ -106,10 +107,10 @@ fun ForumScreen(
     )
     val repo = rememberRepo()
     val subs by repo.subs.collectAsState()
-    val pinnedIds by repo.pinned.collectAsState()
+    val pinnedForums by repo.pinned.collectAsState()
     val visited by repo.visited.collectAsState()
     val subscribed = subs.forums.any { it.fid == fid }
-    val isPinned = pinnedIds.contains(fid)
+    val isPinned = pinnedForums.any { it.fid == fid }
     val ctx = LocalContext.current
     // 滚动状态跟着 ViewModel 走，从帖子详情返回时才能停在原来的位置
     val listState = vm.listState
@@ -142,7 +143,9 @@ fun ForumScreen(
         subtitle = if (vm.crumbs.size > 1) {
             vm.crumbs.dropLast(1).joinToString(" › ") { it.name }
         } else null,
-        navigationIcon = if (!pinned) {
+        // 固定板块作为一级页面时不显示返回箭头；但它被取消固定之后就不再是底栏标签了，
+        // 这时必须能退出去，所以按「当前是否仍固定」而不是「进页面的身份」来决定
+        navigationIcon = if (!pinned || !isPinned) {
             {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -151,29 +154,18 @@ fun ForumScreen(
         } else null,
         actions = {
             IconButton(onClick = {
-                // 底栏只留一个固定板块：固定的新板块会替换掉原来那个
-                val replaced = repo.pinned.value.firstOrNull()?.takeIf { it != fid }
-                when {
-                    isPinned -> {
-                        repo.togglePin(fid)
-                        ctx.toast("已从底栏移除")
+                // 固定只决定「底栏多不多一个入口」，订阅（收藏）是另一个独立设定：
+                // 固定不会顺带订阅，取消订阅也不会把固定一起取消
+                val prev = repo.pinned.value.firstOrNull()
+                val now = repo.togglePin(Forum(fid = fid, name = vm.name.ifBlank { "板块 $fid" }))
+                val replaced = now && prev != null && prev.fid != fid
+                ctx.toast(
+                    when {
+                        !now -> "已从底栏移除"
+                        replaced -> "已替换底栏固定板块，排在最前"
+                        else -> "已固定到底栏首位"
                     }
-                    !subscribed -> {
-                        vm.toggleSubscribe()
-                        repo.togglePin(fid)
-                        ctx.toast(
-                            if (replaced != null) "已替换底栏固定板块，排在最前"
-                            else "已订阅并固定到底栏首位"
-                        )
-                    }
-                    else -> {
-                        repo.togglePin(fid)
-                        ctx.toast(
-                            if (replaced != null) "已替换底栏固定板块，排在最前"
-                            else "已固定到底栏首位"
-                        )
-                    }
-                }
+                )
             }) {
                 Icon(
                     if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,

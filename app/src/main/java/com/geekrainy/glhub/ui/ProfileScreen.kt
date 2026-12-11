@@ -77,8 +77,7 @@ fun ProfileScreen(
     val repo = rememberRepo()
     val vm: ProfileVm = viewModel(factory = appVm { ProfileVm(it) })
     val login by repo.login.collectAsState()
-    val subs by repo.subs.collectAsState()
-    val pinnedIds by repo.pinned.collectAsState()
+    val pinnedForums by repo.pinned.collectAsState()
     val update by repo.update.collectAsState()
     val ctx = LocalContext.current
     val mode by ThemePrefs.mode.collectAsState()
@@ -89,8 +88,6 @@ fun ProfileScreen(
     val versionName = remember(ctx) {
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty()
     }
-
-    val pinnedForums = pinnedIds.mapNotNull { id -> subs.forums.firstOrNull { it.fid == id } }
 
     LaunchedEffect(login) {
         if (login != null) vm.loadStats()
@@ -246,7 +243,7 @@ fun ProfileScreen(
                                 )
                                 IconButton(
                                     onClick = {
-                                        repo.togglePin(forum.fid)
+                                        repo.togglePin(forum)
                                         ctx.toast("已从底栏移除")
                                     },
                                     modifier = Modifier.size(32.dp)

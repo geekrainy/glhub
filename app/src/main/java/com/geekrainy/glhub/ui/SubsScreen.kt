@@ -46,7 +46,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
     val listState = vm.listState
     val tab = vm.tab
     val subs by repo.subs.collectAsState()
-    val pinnedIds by repo.pinned.collectAsState()
+    val pinned by repo.pinned.collectAsState()
     val ctx = LocalContext.current
 
     GlhubScaffold(
@@ -107,7 +107,8 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                 } else {
                     item {
                         Text(
-                            "底栏只留 ${Store.MAX_PINNED} 个固定板块并排在首位：点图钉固定，再点别的板块就会替换掉它",
+                            "底栏只留 ${Store.MAX_PINNED} 个固定板块并排在首位：点图钉固定，再点别的板块就会替换掉它。" +
+                                "固定和订阅互不影响，取消订阅不会把底栏的固定一起取消",
                             fontSize = GlhubText.tag,
                             lineHeight = 17.sp,
                             color = metaColor(),
@@ -115,7 +116,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                         )
                     }
                     items(subs.forums, key = { it.fid }, contentType = { "forum" }) { forum ->
-                        val isPinned = pinnedIds.contains(forum.fid)
+                        val isPinned = pinned.any { it.fid == forum.fid }
                         GlhubCard(
                             onClick = { onOpenForum(forum.fid) },
                             contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
@@ -132,10 +133,10 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 IconButton(onClick = {
-                                    if (!isPinned && pinnedIds.size >= Store.MAX_PINNED) {
+                                    if (!isPinned && pinned.size >= Store.MAX_PINNED) {
                                         ctx.toast("底栏最多固定 ${Store.MAX_PINNED} 个板块")
                                     } else {
-                                        val now = repo.togglePin(forum.fid)
+                                        val now = repo.togglePin(forum)
                                         ctx.toast(if (now) "已固定到底栏首位" else "已从底栏移除")
                                     }
                                 }) {

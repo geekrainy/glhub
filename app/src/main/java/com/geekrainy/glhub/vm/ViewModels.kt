@@ -173,9 +173,15 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
         loadJob = viewModelScope.launch {
             try {
                 val p = repo.api.forumPage(fid, target, filter.typeId, filter.sort)
-                name = p.name.ifBlank { name }
+                if (p.name.isNotBlank()) {
+                    name = p.name
+                    // 固定记录里可能还没有名字（旧版本升级来的），拿到就回填
+                    repo.noteForumName(fid, p.name)
+                }
                 crumbs = p.crumbs
-                subForums = p.subForums
+                // 子板块只在板块首页的 HTML 里出现：翻到第 2 页之后、或者在第 2 页下拉刷新时，
+                // 响应里没有这一块。空结果不能把已经显示的子板块抹掉，只有第 1 页才作数。
+                if (p.subForums.isNotEmpty() || p.page <= 1) subForums = p.subForums
                 if (p.types.isNotEmpty()) {
                     // 服务端对当前激活分类不给 typeid（解析成 -1），用当前筛选值补回
                     val resolved = p.types.map {

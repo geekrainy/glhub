@@ -71,16 +71,31 @@ class Repo(context: Context) {
     private val _subs = MutableStateFlow(store.subs())
     val subs: StateFlow<Store.Subs> = _subs.asStateFlow()
 
-    /** 底栏固定的板块 id。最多一个，作为底栏的第一项 */
-    private val _pinned = MutableStateFlow(store.pinned())
-    val pinned: StateFlow<List<Int>> = _pinned.asStateFlow()
+    /** 底栏固定的板块。最多一个，作为底栏的第一项；与订阅/收藏相互独立 */
+    private val _pinned = MutableStateFlow(hydratePinned(store.pinned()))
+    val pinned: StateFlow<List<Forum>> = _pinned.asStateFlow()
 
     /** 帖子回复倒序（最新回复排在最前） */
     private val _threadDesc = MutableStateFlow(store.threadDesc)
     val threadDesc: StateFlow<Boolean> = _threadDesc.asStateFlow()
 
+    /**
+     * 重新读一遍固定记录，并用订阅里的名字补齐空名字。
+     * 旧版本的固定记录只存了 fid，升级后要等这块板块被打开/订阅才拿得到名字。
+     */
     fun syncPinned() {
-        _pinned.value = store.pinned()
+        _pinned.value = hydratePinned(store.pinned())
+    }
+
+    /** 固定记录里名字为空的，从本地订阅里补一下（固定本身并不要求订阅） */
+    private fun hydratePinned(list: List<Forum>): List<Forum> {
+        if (list.all { it.name.isNotBlank() }) return list
+        val subsNow = store.subs().forums
+        return list.map { p ->
+            if (p.name.isNotBlank()) p
+            else subsNow.firstOrNull { it.fid == p.fid }
+                ?.let { p.copy(name = it.name, icon = p.icon ?: it.icon) } ?: p
+        }
     }
 
     fun setThreadDesc(on: Boolean) {
@@ -110,20 +125,35 @@ class Repo(context: Context) {
     /**
      * 固定/取消固定板块到底栏，返回当前是否已固定。
      * 只允许固定一个：固定新板块会替换掉原来那个，而不是叠加。
+     *
+     * 和订阅（收藏）完全独立：固定不会顺带订阅，取消订阅也不会取消固定。
      */
-    fun togglePin(fid: Int): Boolean {
+    fun togglePin(forum: Forum): Boolean {
         val cur = _pinned.value
-        val next = if (cur.contains(fid)) emptyList() else listOf(fid)
+        val next = if (cur.any { it.fid == forum.fid }) emptyList() else listOf(forum)
         store.savePinned(next)
         _pinned.value = next
-        return next.contains(fid)
+        return next.any { it.fid == forum.fid }
+    }
+
+    /**
+     * 记下某个板块的真实名字，用于回填固定记录里空着的名字
+     * （旧版本升级上来的固定记录、或者固定时页面还没加载出标题）。
+     */
+    fun noteForumName(fid: Int, name: String) {
+        if (name.isBlank()) return
+        val cur = _pinned.value
+        if (cur.none { it.fid == fid && it.name.isBlank() }) return
+        val next = cur.map { if (it.fid == fid && it.name.isBlank()) it.copy(name = name) else it }
+        store.savePinned(next)
+        _pinned.value = next
     }
 
     /** 本地订阅板块，返回是否新增 */
     fun toggleForumSub(forum: Forum): Boolean {
         val added = store.toggleForumSub(forum)
         _subs.value = store.subs()
-        _pinned.value = store.pinned()
+        syncPinned()
         return added
     }
 
