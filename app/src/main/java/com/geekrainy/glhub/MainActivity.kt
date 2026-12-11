@@ -3,7 +3,6 @@ package com.geekrainy.glhub
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
@@ -186,13 +185,14 @@ private fun AppRoot() {
         if (tab.fid != null) route == "pin/{fid}" && routeFid == tab.fid else route == tab.route
 
     // 启动时跳到固定板块（有 pin 时），只执行一次。
-    // 这一趟是压在「论坛」之上的，于是固定板块实际上成了首页（它也是底栏第一个标签）。
-    // pinIsHome 记住这件事：此时按返回应该直接退出，而不是先把栈底的论坛导航露出来。
-    // 用户一旦切到别的标签，这个语义就结束（之后从固定板块返回回到论坛是合理的）。
-    var pinIsHome by remember { mutableStateOf(pinnedForums.isNotEmpty()) }
+    // 关键在于**顺带把「论坛」从返回栈里弹掉**（popUpTo 起点页 inclusive）：
+    // 固定板块就此成为栈底、也是这个 App 的首页，按返回键自然退出 App。
+    // 如果让它压在「论坛」上面（普通 navigate），返回会先把论坛导航露出来，得按两次才退得出去。
+    // 之后用户切到别的标签时，goTab 会再把「论坛」补回栈底（见 goTab 注释）。
     LaunchedEffect(Unit) {
         pinnedForums.firstOrNull()?.let { forum ->
             nav.navigate("pin/${forum.fid}") {
+                popUpTo(nav.graph.startDestinationId) { inclusive = true }
                 launchSingleTop = true
                 restoreState = false
             }
@@ -225,8 +225,6 @@ private fun AppRoot() {
                         onSelect = { index ->
                             val tab = tabs[index]
                             if (index != selectedIndex) {
-                                // 离开启动时停留的固定板块，它就不再是「首页」了
-                                pinIsHome = false
                                 nav.goTab(tab.route)
                             } else if (tab.fid != null) {
                                 // 重复点固定板块：当前内容滚到顶并刷新
@@ -333,16 +331,6 @@ private fun AppRoot() {
             }
             }
         }
-    }
-
-    // 启动直接停在固定板块上时，它就是这个 App 的首页：按返回直接退出。
-    // 不处理的话会先弹掉固定板块、露出栈底留着的论坛导航，得按两次才退得出去。
-    // 只有「启动时那一个、且现在仍固定在底栏」才这么算：用户切过标签、或者这个板块
-    // 已经被取消固定，就回到普通页面语义（交给 Navigation 自己处理）。
-    val startupPinStillHome = pinIsHome && route == "pin/{fid}" && routeFid != null &&
-        pinnedForums.any { it.fid == routeFid }
-    BackHandler(enabled = startupPinStillHome) {
-        (ctx as? android.app.Activity)?.finish()
     }
 
     val foundInfo = (update as? UpdateState.Found)?.info
@@ -679,6 +667,18 @@ private fun formatSize(bytes: Long): String = when {
  * - 固定板块 / 收藏 / 我的 每次都是全新条目，参数一定正确，固定板块按设计每次重新加载。
  */
 private fun NavHostController.goTab(route: String) {
+    // 启动就直接落在固定板块时，「论坛」被弹掉了（这样返回键才直接退出 App），
+    // 栈底变成了固定板块。此时任何一次标签切换都先把栈重置成「论坛」在底：
+    // 否则点「论坛」只是压在固定板块之上，返回又回到固定板块，越切越深。
+    val bottomRoute = currentBackStack.value.firstOrNull()?.destination?.route
+    if (bottomRoute != "index") {
+        navigate("index") {
+            popUpTo(graph.id) { inclusive = true }
+            launchSingleTop = true
+            restoreState = false
+        }
+        if (route == "index") return
+    }
     navigate(route) {
         popUpTo(graph.startDestinationId)
         launchSingleTop = true

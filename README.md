@@ -192,7 +192,7 @@ app/src/main/java/com/geekrainy/glhub/
 - **收藏**：本地库即时写入；已登录时再 POST `home.php?mod=spacecp&ac=favorite&type=thread|forum&id=..&handlekey=favbtn&inajax=1` 同步到论坛收藏夹，失败会提示「已本地收藏（论坛收藏未同步）」，不影响使用。
 - **编码**：站点 `Content-Type` 声明 UTF-8，但模板 `meta` 里写的是 GBK，客户端以响应头为准并做多编码尝试与替换字符检测。
 - **图片**：附件与头像有防盗链/需登录，Coil 复用同一 OkHttp 实例，自动携带 Cookie 与 `Referer: https://gaoloumi.cc/`。
-- **底栏固定**：使用单一参数化路由 `pin/{fid}` + `navArgument`。若按板块动态注册 `composable("pin/$fid")`，导航图会在固定瞬间重建并把页面弹回首页。固定与订阅（收藏）是两套独立数据：固定记录里自带板块名，取消订阅不会连带取消固定。启动时跳到固定板块是压在「论坛」之上的，它是底栏第一个标签、等于首页，所以那里按返回用 `BackHandler` 直接退出，避免先闪一下论坛导航。子板块列表只出现在板块首页的 HTML 里，翻页或翻页后的下拉刷新拿不到，`ForumVm` 只在首页结果上更新它，防止空结果抹掉已显示的子板块。
+- **底栏固定**：使用单一参数化路由 `pin/{fid}` + `navArgument`。若按板块动态注册 `composable("pin/$fid")`，导航图会在固定瞬间重建并把页面弹回首页。固定与订阅（收藏）是两套独立数据：固定记录里自带板块名，取消订阅不会连带取消固定。启动时跳到固定板块用的是 `popUpTo(起点页) { inclusive = true }`，把「论坛」从返回栈里弹掉，固定板块成为唯一栈底（等于首页），按返回直接退出；用返回键拦截（`BackHandler` / `OnBackPressedCallback`）做不到这件事——Navigation 在该页面可见后才注册自己的回调，每次都排在我们后面，返回仍然先弹栈。切换标签时 `goTab` 会把「论坛」补回栈底。子板块列表只出现在板块首页的 HTML 里，翻页或翻页后的下拉刷新拿不到，`ForumVm` 只在首页结果上更新它，防止空结果抹掉已显示的子板块。
 - **更新检测**：优先 GET 官网的 `https://glhub.geekrainy.com/update.json`（Cloudflare 托管，国内访问比 GitHub 稳），失败再回退 `https://api.github.com/repos/geekrainy/glhub/releases/latest`（带 `User-Agent`，否则 403）。两份数据结构字段对齐（`tag_name` / `name` / `body` / `assets[]{name,url,size}`），官网清单的 `assets[].url` 由发布脚本写入；客户端按 `Build.SUPPORTED_ABIS` 顺序匹配文件名里的架构，匹配不到才回退 `universal`；版本号去掉 `v` 前缀后按数字段比较，预发布与构建元数据后缀不参与比较。接口 404 表示还没有发布版本，界面上显示「仓库暂无发布版本」而不是报错。地址可通过 `SITE_API` / `SITE_URL` / `RELEASE_API` 三个编译期常量替换。
 
 ## 已知限制
