@@ -1,20 +1,13 @@
 name: Deploy Site
 
-# 把 site/ 部署到 Cloudflare Workers 静态资源。可以不发版单独验证。
-# 发版时由 Build 工作流自己部署（update.json 要跟着 Release 走）。
+# 只手动触发：改完官网文案/样式想立刻上线，又不想为此发一个版本时用。
+# 发版时的部署由 Build 工作流负责（update.json 要跟着 Release 走），
+# 这里若也监听 push，两个部署会互相覆盖 update.json。
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'site/**'
-      - 'scripts/gen-update-json.mjs'
-      - 'wrangler.jsonc'
-      - '.github/workflows/deploy-site.yml'
-      - '.github/workflows/build.yml'
   workflow_dispatch:
     inputs:
       tag:
-        description: '用哪个版本生成 update.json（留空则沿用仓库里已有的）'
+        description: '用哪个版本生成 update.json（留空 = 最新一次 Release）'
         required: false
 
 permissions:
@@ -39,22 +32,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          # 指定了 tag 就重新同步安装包并重算清单，否则沿用仓库里的
-          if [ -n "$TAG" ]; then
-            node scripts/fetch-release-assets.mjs \
-              --tag "$TAG" --repo "${{ github.repository }}" --dir site/releases
-            node scripts/gen-update-json.mjs \
-              --tag "$TAG" --repo "${{ github.repository }}" --out site/update.json
+          set -euo pipefail
+          api="https://api.github.com/repos/${{ github.repository }}"
+          # 安装包不入库（site/releases/ 在 .gitignore 里），部署前必须重新同步一遍；
+          # 否则清单指向本站的文件在站点上不存在，下载就是死链
+          if [ -z "$TAG" ]; then
+            TAG=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$api/releases/latest" \
+              | jq -r '.tag_name // empty')
+            if [ -z "$TAG" ]; then
+              echo "::error title=没有可用版本::仓库还没有 Release，请先打 tag 发布"
+              exit 1
+            fi
+            echo "未指定 tag，自动使用最新 Release：$TAG"
           fi
-          if [ ! -f site/update.json ]; then
-            echo "::error title=缺少清单::site/update.json 不存在，请在手动运行时指定 tag"
-            exit 1
-          fi
+          node scripts/fetch-release-assets.mjs \
+            --tag "$TAG" --repo "${{ github.repository }}" --dir site/releases
+          node scripts/gen-update-json.mjs \
+            --tag "$TAG" --repo "${{ github.repository }}" --out site/update.json
           ver=$(jq -r '.version' site/update.json)
           echo "清单版本：$ver"
           # 校验值清单也放到站点上，页面里的链接才不会 404
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/v${ver}" \
+            "$api/releases/tags/v${ver}" \
             | jq -r '.assets[] | select(.name=="SHA256SUMS.txt") | .browser_download_url' \
             | head -1 | xargs -r curl -fsSL -o site/SHA256SUMS.txt
           # 清单里若指向本站，确认对应文件确实在 releases/ 下，否则部署出去就是死链
@@ -66,7 +65,7 @@ jobs:
                 ;;
             esac
           done
-          ls -lh site/releases || true
+          ls -lh site/releases
 
       - name: 检查 Cloudflare 配置是否就位
         env:
