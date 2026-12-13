@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const FALLBACK_VERSION = '1.5.5';
+  const FALLBACK_VERSION = '1.5.9';
   const ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86', 'universal'];
 
   const $ = (id) => document.getElementById(id);
@@ -49,6 +49,34 @@
     return findAsset(assets, 'universal') || assets[0];
   }
 
+  /**
+   * 下载二维码：指向主按钮同一个包，随版本自动变化。
+   * 用 qrcode-generator 在本地画 SVG，不依赖任何二维码图片服务（也就不会因为外链挂掉而空一块）。
+   */
+  function renderQr(asset, version) {
+    const card = $('qr-card');
+    const box = $('qr-code');
+    const note = $('qr-note');
+    if (!card || !box || !note) return;
+    if (!asset || !asset.url || typeof qrcode !== 'function') {
+      card.hidden = true;
+      return;
+    }
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(asset.url);
+      qr.make();
+      box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+      // 架构名里有连字符（arm64-v8a），不能靠 \w 截，按已知架构逐个精确匹配
+      const abi = ABIS.find((a) => findAsset([asset], a)) || '通用包';
+      const size = fmtSize(asset.size);
+      note.textContent = 'v' + version + ' · ' + abi + (size ? ' · ' + size : '');
+      card.hidden = false;
+    } catch (e) {
+      card.hidden = true;
+    }
+  }
+
   function render(data) {
     const version = data.version || FALLBACK_VERSION;
     const assets = (data.assets || []).filter((a) => a && a.name && a.url);
@@ -74,6 +102,8 @@
       primary.textContent = '下载 APK · ' + fmtSize(preferred.size);
       primary.setAttribute('download', '');
     }
+
+    renderQr(preferred, version);
 
     const noteEl = $('notes');
     if (noteEl) noteEl.textContent = data.body || '本次发布没有单独的更新说明。';

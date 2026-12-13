@@ -294,4 +294,30 @@ class ParserTest {
         assertNull(parseThreadLink("https://example.com/forum.php?mod=viewthread&tid=123"))
         assertNull(parseThreadLink("https://gaoloumi.cc/forum.php?mod=forumdisplay&fid=30"))
     }
+
+    @Test
+    fun `回复表单能取到提交地址与隐藏字段`() {
+        // Discuz 移动版回复页：引用正文与被回复人都放在隐藏字段里，提交阶段只认它们
+        val html = """
+            <form id="postform" method="post" action="forum.php?mod=post&amp;action=reply&amp;fid=12&amp;tid=99&amp;extra=&amp;replysubmit=yes&amp;mobile=2">
+              <input type="hidden" name="formhash" value="a1b2c3" />
+              <input type="hidden" name="posttime" value="1700000000" />
+              <input type="hidden" name="noticeauthor" value="q%2B171667" />
+              <input type="hidden" name="noticetrimstr" value="[quote]原楼层内容[/quote]" />
+              <input type="text" name="message" value="不该被当成隐藏字段" />
+            </form>
+        """.trimIndent()
+        val parsed = Parser.replyForm(Jsoup.parse(html, "https://gaoloumi.cc/"))
+        assertNotNull(parsed)
+        val (action, hidden) = parsed!!
+        assertEquals("a1b2c3", hidden["formhash"])
+        assertEquals("[quote]原楼层内容[/quote]", hidden["noticetrimstr"])
+        assertTrue("提交地址要带 replysubmit", action.contains("replysubmit=yes"))
+        assertFalse("普通输入框不该混进隐藏字段", hidden.containsKey("message"))
+    }
+
+    @Test
+    fun `没有回复表单时返回 null`() {
+        assertNull(Parser.replyForm(Jsoup.parse("<html><body><p>请先登录</p></body></html>")))
+    }
 }

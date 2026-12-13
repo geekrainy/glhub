@@ -198,8 +198,13 @@ class ForumApi(private val http: Http, private val store: Store) {
     // ---------------- 回帖 ----------------
 
     /**
-     * 回帖。[repPid] 非空表示「回复某一层楼」：Discuz 用 `reppost` 参数指定被回复的楼层，
-     * 提交时 URL 与表单里都要带上。
+     * 回帖。[repPid] 非空表示「回复某一层楼」，会带上那一层的引用。
+     *
+     * 为什么不能只在 URL 上带 `reppost`：Discuz 只在渲染回复页时读它，真正落库时看的是表单里的
+     * `noticetrimstr`（引用正文）和 `noticeauthor`（被回复人，服务端 authcode 加密）。
+     * 少了这两个字段，服务端就把这次提交当普通回帖——所以之前「回复楼层」看起来没生效。
+     * 现在的做法是：先 GET 该楼层的回复页（`repquote=<pid>`，与网页版「回复」一致，带引用），
+     * 把表单的提交地址和隐藏字段原样取下来，再连同正文提交。
      */
     suspend fun reply(
         fid: Int,
@@ -209,15 +214,23 @@ class ForumApi(private val http: Http, private val store: Store) {
     ): ActionResult = withContext(Dispatchers.IO) {
         if (message.isBlank()) return@withContext ActionResult(false, "回复内容不能为空")
         if (store.login == null) return@withContext ActionResult(false, "请先登录后再回帖")
-        val fh = ensureFormhash(tid, fid) ?: return@withContext ActionResult(false, "无法获取 formhash，请重新打开帖子")
+
+        // 抓回复页失败（网络、权限、该层不可引用）时退回普通回帖，至少别把回复丢掉
+        val form = repPid?.let { pid -> runCatching { replyForm(fid, tid, pid) }.getOrNull() }
+        val action = form?.first
+            ?: "forum.php?mod=post&action=reply&fid=$fid&tid=$tid&replysubmit=yes&mobile=2"
+        val formhash = form?.second?.get("formhash")?.takeIf { it.isNotBlank() }
+            ?: ensureFormhash(tid, fid)
+            ?: return@withContext ActionResult(false, "无法获取 formhash，请重新打开帖子")
         val res = http.post(
-            "forum.php?mod=post&action=reply&fid=$fid&tid=$tid&replysubmit=yes&mobile=2" +
-                (repPid?.let { "&reppost=$it" } ?: ""),
+            action,
             buildMap {
-                put("formhash", fh)
+                form?.second?.let { putAll(it) }
+                put("formhash", formhash)
                 put("message", message)
                 put("posttime", (System.currentTimeMillis() / 1000).toString())
-                if (repPid != null) put("reppost", repPid.toString())
+                // 没抓到表单时仍按老样子带上 reppost，能生效的站点照样能回复
+                if (form == null && repPid != null) put("reppost", repPid.toString())
             },
             referer = "forum.php?mod=viewthread&tid=$tid&mobile=2",
         )
@@ -225,6 +238,18 @@ class ForumApi(private val http: Http, private val store: Store) {
         val msg = Parser.notice(res.doc).orEmpty()
         val ok = msg.isEmpty() || msg.contains("成功")
         ActionResult(ok, msg.ifBlank { if (ok) "回复成功" else "回复失败" })
+    }
+
+    /**
+     * 取「回复某一层楼」的表单。用 `repquote`（引用，和网页版楼层上的「回复」一致），
+     * 这样回复里能看出是在回哪一层；拿到的表单里没有引用字段就当作失败。
+     */
+    private fun replyForm(fid: Int, tid: Long, pid: Long): Pair<String, Map<String, String>>? {
+        val page = http.get("forum.php?mod=post&action=reply&fid=$fid&tid=$tid&repquote=$pid&mobile=2")
+        val parsed = Parser.replyForm(page.doc) ?: return null
+        val hidden = parsed.second
+        if (hidden["noticetrimstr"].isNullOrBlank() && hidden["noticeauthor"].isNullOrBlank()) return null
+        return parsed
     }
 
     // ---------------- 收藏（同步到论坛账号） ----------------

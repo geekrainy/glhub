@@ -378,6 +378,62 @@ h2 {
   margin-top: 2px;
 }
 
+/* ---------- 扫码下载 ---------- */
+
+.dl-buy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+}
+.dl-buy-main {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.qr-card {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0 0;
+  padding: 10px 14px 10px 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.qr-card[hidden] { display: none; }
+
+.qr-code {
+  width: 108px;
+  height: 108px;
+  padding: 6px;
+  background: #fff;
+  border-radius: 9px;
+  flex: 0 0 auto;
+}
+.qr-code svg { display: block; width: 100%; height: 100%; }
+
+.qr-card figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 132px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.qr-card figcaption strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+/* 手机上扫自己屏幕没意义，窄屏收起二维码，把空间留给下载按钮 */
+@media (max-width: 620px) {
+  .qr-card { display: none; }
+}
+
 @media (max-width: 460px) {
   .dl-table { font-size: 13px; }
   .dl-table th, .dl-table td { padding: 10px 10px; }

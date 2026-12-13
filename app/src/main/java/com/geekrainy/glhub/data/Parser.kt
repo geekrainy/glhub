@@ -45,6 +45,27 @@ object Parser {
         return cleanNotice(node.text()).takeIf { it.isNotBlank() }
     }
 
+    /**
+     * 回复表单：提交地址 + 全部隐藏字段。
+     *
+     * Discuz 只有在**渲染回复页**那一步才认 `reppost` / `repquote`，真正提交时看的是表单里的
+     * `noticetrimstr` / `noticeauthor`（引用的正文、要通知谁）。`noticeauthor` 是服务端
+     * authcode 加密过的，客户端算不出来，所以「回复某一层楼」必须先把这个表单抓下来再原样提交。
+     */
+    fun replyForm(doc: Document): Pair<String, Map<String, String>>? {
+        val form = doc.selectFirst("form#postform")
+            ?: doc.selectFirst("form[action*=action=reply]")
+            ?: return null
+        val action = form.attr("action").trim()
+        if (action.isEmpty()) return null
+        val hidden = form.select("input[type=hidden]").mapNotNull { el ->
+            val name = el.attr("name").trim()
+            if (name.isEmpty()) null else name to el.attr("value")
+        }.toMap()
+        if (hidden["formhash"].isNullOrBlank()) return null
+        return action to hidden
+    }
+
     /** 提示页里夹带的「点击这里返回上一页」「浏览器没有自动跳转」不是正文 */
     private fun cleanNotice(raw: String): String = raw
         .replace('\u00A0', ' ')

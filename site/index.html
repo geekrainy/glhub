@@ -46,7 +46,7 @@
           <a class="btn ghost" href="https://github.com/geekrainy/glhub" rel="noopener">查看源码</a>
         </div>
         <p class="fineprint">
-          <span id="hero-version">当前版本 1.5.5</span> · 支持 Android 7.0 (API 24) 及以上 · 约 12 MB
+          <span id="hero-version">当前版本 1.5.9</span> · 支持 Android 7.0 (API 24) 及以上 · 约 12 MB
         </p>
       </div>
       <div class="hero-shot">
@@ -65,7 +65,7 @@
         </article>
         <article class="card">
           <h3>全屏看图</h3>
-          <p>点击正文图片放大查看，双指缩放、双击还原；加载中显示骨架占位，失败可点击重试。</p>
+          <p>点击正文图片放大查看，双指缩放、双击还原；右上角可直接保存到相册，加载中显示骨架占位。</p>
         </article>
         <article class="card">
           <h3>板块与筛选</h3>
@@ -73,7 +73,7 @@
         </article>
         <article class="card">
           <h3>登录与回帖</h3>
-          <p>用户名密码登录，Cookie 保存在本地，重启仍然登录；支持对指定楼层回复。</p>
+          <p>用户名密码登录，Cookie 保存在本地，重启仍然登录；长按楼层可引用回帖，回复里带着那一层的引用。</p>
         </article>
         <article class="card">
           <h3>阅读进度</h3>
@@ -117,17 +117,30 @@
       <div class="dl">
         <div class="dl-main">
           <p class="dl-version">
-            最新版本 <strong id="dl-version">1.5.5</strong>
+            最新版本 <strong id="dl-version">1.5.9</strong>
             <span id="dl-date" class="muted"></span>
           </p>
           <p class="muted" id="dl-hint">
             不确定下哪个？直接选「通用包」即可。装过旧版本的会直接覆盖升级，数据保留。
           </p>
-          <div class="dl-actions">
-            <a class="btn primary" id="dl-primary" href="#download">下载 APK</a>
-            <a class="btn ghost" id="dl-github" href="https://github.com/geekrainy/glhub/releases" rel="noopener">GitHub 备用下载 ↗</a>
+          <div class="dl-buy">
+            <div class="dl-buy-main">
+              <div class="dl-actions">
+                <a class="btn primary" id="dl-primary" href="#download">下载 APK</a>
+                <a class="btn ghost" id="dl-github" href="https://github.com/geekrainy/glhub/releases" rel="noopener">GitHub 备用下载 ↗</a>
+              </div>
+              <p class="fineprint">校验值见 <a href="SHA256SUMS.txt">SHA256SUMS.txt</a>。</p>
+            </div>
+
+            <!-- 手机扫码：直接打开本站当前的安装包，无需先在自己手机上找链接 -->
+            <figure class="qr-card" id="qr-card" hidden>
+              <div class="qr-code" id="qr-code" role="img" aria-label="安装包下载二维码"></div>
+              <figcaption>
+                <strong>手机扫码下载</strong>
+                <span id="qr-note">正在读取版本…</span>
+              </figcaption>
+            </figure>
           </div>
-          <p class="fineprint">校验值见 <a href="SHA256SUMS.txt">SHA256SUMS.txt</a>。</p>
         </div>
 
         <div class="dl-table-wrap">
@@ -166,7 +179,7 @@
 
       <details>
         <summary>为什么国内推荐从这里下载？</summary>
-        <p>GitHub 的下载在部分网络下会失败或很慢。本站托管在 Cloudflare，安装包与更新清单同样由这里提供，应用内的「检查更新」也默认走这儿，失败时才回退到 GitHub。</p>
+        <p>GitHub 的下载在部分网络下会失败或很慢。本站托管在 Cloudflare，安装包与更新清单同样由这里提供，应用内的「检查更新」也默认走这儿，失败时才回退到 GitHub。在电脑上打开时，用手机扫下载区的二维码可以直接开始下载。</p>
       </details>
 
       <details>
@@ -202,6 +215,7 @@
   </div>
 </footer>
 
+<script src="js/qrcode.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

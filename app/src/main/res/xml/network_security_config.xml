@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  默认仍然禁止明文流量；只对论坛自己的图片/附件域名放开 http。
+
+  论坛的附件图片只挂在 http 上（pic.gaolouimg.com 没有 https，TLS 直接握手失败），
+  全站禁明文会让所有楼层图片都变成「图片加载失败」，保存功能也就无从谈起。
+  域名白名单既保证图片能显示，又不至于把整个 App 的明文策略打开。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">gaolouimg.com</domain>
+        <domain includeSubdomains="true">gaoloumi.cc</domain>
+    </domain-config>
+</network-security-config>

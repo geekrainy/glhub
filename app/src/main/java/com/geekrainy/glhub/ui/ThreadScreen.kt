@@ -672,7 +672,7 @@ private fun ReplySheet(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "回复 ${target.floor ?: "该楼层"} · ${target.author}",
+                            "引用 ${target.floor ?: "该楼层"} · ${target.author}",
                             fontSize = 12.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -696,7 +696,7 @@ private fun ReplySheet(
                         modifier = Modifier.weight(1f).focusRequester(focus),
                         placeholder = {
                             Text(
-                                if (target != null) "回复 ${target.floor ?: "该楼层"}…" else "我也说一句…",
+                                if (target != null) "回应 ${target.floor ?: "该楼层"}…" else "我也说一句…",
                                 fontSize = 13.sp
                             )
                         },
@@ -784,8 +784,8 @@ private fun PostActionSheet(
             )
             PostActionRow(
                 icon = Icons.AutoMirrored.Filled.Reply,
-                text = "回帖",
-                hint = if (loggedIn) "回复这一层" else "需要先登录",
+                text = "引用回帖",
+                hint = if (loggedIn) "带上这一层的引用" else "需要先登录",
                 onClick = onReply,
             )
         }
