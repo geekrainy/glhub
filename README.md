@@ -22,7 +22,7 @@
 | 板块筛选栏 | 列表顶部一排控件（随列表滚动，滚上去被顶栏模糊）：**排序**（新帖 / 精华帖 / 热帖 / 最多回复）、**置顶帖显示开关**（关闭后若整页都是置顶帖会自动往后追加，不会停在空白）、**分类快捷筛选**（服务端返回的主题分类 + 各自数量）。设定按板块记住，下次进入还是这套 |
 | 帖子列表 | 帖子卡片（置顶/精华标记、标题、预览、作者、浏览/回复数），分页翻页 + 滚动自动加载下一页、子版块跳转、下拉刷新；**从详情返回保留滚动位置**；打开过的帖子在**没有新回复时显示「已读」**（标题降对比度 + 角标），有新回复自动恢复未读 |
 | 帖子详情 | 楼层式阅读，头像、作者、楼层、发帖时间、引用块、正文图片（自动带 Cookie/Referer；加载中显示骨架占位，失败显示提示）；**标题 / 回复数 / 页码 / 排序头部吸顶固定**，滚动到底自动加载下一页（正序往后、倒序往前），顶部页码胶囊随滚动联动，支持**跳页**（输页码或首页/末页一键直达）与**回复倒序**（最新在前） |
-| 全屏看图 | 点击帖子图片打开：双指缩放 1~5 倍、双击放大/还原、放大后可拖动，右上角关闭或返回键退出；右上角还有**保存到相册**（Android 10 起直接写入 `Pictures/GLHub`，更老的系统按需申请存储权限） |
+| 全屏看图 | 点击帖子图片打开：双指缩放 1~5 倍、双击放大/还原、放大后可拖动，右上角关闭或返回键退出；右上角还有**保存到相册**，直接读已经下载好的缓存写入 `Pictures/GLHub`（秒存，不再重新下载），更老的系统按需申请存储权限 |
 | 登录后刷新 | 帖子页由未登录变为已登录时自动重新拉取当前页，把游客看不到的图片/附件显示出来 |
 | 回帖 | 右下角悬浮按钮唤起回复面板（点面板外或下滑收起），需登录；**长按楼层可「引用回帖」**，提交时带上该楼层的引用；提交后自动跳到最新页并刷新 |
 | 登录态 | 用户名/密码登录（含安全提问答案选填），Cookie 持久化到本地，重启 App 仍然登录；可退出登录 |
@@ -192,7 +192,7 @@ app/src/main/java/com/geekrainy/glhub/
 - **登录**：GET `member.php?mod=logging&action=login&mobile=2` 取出 `form#loginform` 的 action、`formhash`、`loginhash`，再 POST 表单；成功后通过页面里的 `discuz_uid` 变量校验，并保存 Cookie。
 - **回帖**：POST `forum.php?mod=post&action=reply&fid=..&tid=..&replysubmit=yes`，带 `formhash` 与 `message`，从返回页的提示块读取成功/失败文案。
 - **引用回帖（回复指定楼层）**：Discuz 只在**渲染回复页**时读 `reppost` / `repquote`，真正落库看的是表单里的 `noticetrimstr`（引用正文）与 `noticeauthor`（被回复人，服务端 authcode 加密，客户端算不出来）。所以必须先 GET `forum.php?mod=post&action=reply&fid=..&tid=..&repquote=<pid>&mobile=2`，把 `form#postform` 的提交地址和隐藏字段原样抓下来，再连同正文提交。只在 URL 上带 `reppost` 会被当成普通回帖——这是「长按楼层回帖没生效」的根本原因。抓不到表单（未登录、该层不可引用）时退回普通回帖。
-- **保存图片**：用同一个 OkHttpClient 下载（拦截器会补上 UA 与站点 Referer，绕过图片防盗链），Android 10+ 写 MediaStore（`Pictures/GLHub`，`IS_PENDING` 占位防止相册出现打不开的空记录），Android 9 及以下写公共 Pictures 目录后手动 `MediaScannerConnection.scanFile`。
+- **保存图片**：能点开看图就说明原图已经下载过，保存时按 `SuccessResult.diskCacheKey` 从 Coil 磁盘缓存直接读原图字节，几十毫秒写入相册——不再重新联网拉一遍（缓存条目被 LRU 清掉或图片还没加载完时，才退回用同一个 OkHttpClient 下载，拦截器会补 UA 与站点 Referer 绕过防盗链）。缓存里没有 `Content-Type`，且 Discuz 附件地址常不带后缀，故按文件头识别 JPEG/PNG/GIF/WebP 决定后缀。写相册：Android 10+ 走 MediaStore（`Pictures/GLHub`，`IS_PENDING` 占位防止出现打不开的空记录），Android 9 及以下写公共 Pictures 目录后手动 `MediaScannerConnection.scanFile`。
 - **收藏**：本地库即时写入；已登录时再 POST `home.php?mod=spacecp&ac=favorite&type=thread|forum&id=..&handlekey=favbtn&inajax=1` 同步到论坛收藏夹，失败会提示「已本地收藏（论坛收藏未同步）」，不影响使用。
 - **编码**：站点 `Content-Type` 声明 UTF-8，但模板 `meta` 里写的是 GBK，客户端以响应头为准并做多编码尝试与替换字符检测。
 - **图片**：附件与头像有防盗链/需登录，Coil 复用同一 OkHttp 实例，自动携带 Cookie 与 `Referer: https://gaoloumi.cc/`。

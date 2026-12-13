@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -64,6 +65,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -102,8 +104,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
+import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import com.geekrainy.glhub.data.ImageSaver
 import com.geekrainy.glhub.data.Seg
@@ -113,6 +117,7 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -843,14 +848,30 @@ fun ImageViewerDialog(url: String, onDismiss: () -> Unit) {
     val repo = rememberRepo()
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
+    var showSpinner by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    val model = remember(url) { ImageRequest.Builder(ctx).data(url).crossfade(true).build() }
+    val painter = rememberAsyncImagePainter(model)
+    // 图片已经画出来了，说明原图就在 Coil 的磁盘缓存里；拿这个 key 就能直接读字节，不用再下一次
+    val diskKey = (painter.state as? AsyncImagePainter.State.Success)?.result?.diskCacheKey
+
+    // 读缓存写相册通常几十毫秒，转圈闪一下反而更晃眼：超过 200ms 才显示进度
+    LaunchedEffect(saving) {
+        if (saving) {
+            delay(200)
+            if (saving) showSpinner = true
+        } else {
+            showSpinner = false
+        }
+    }
+
     fun doSave() {
         if (saving) return
         saving = true
         scope.launch {
-            val result = runCatching { ImageSaver.save(ctx, repo.http.client, url) }
+            val result = runCatching { ImageSaver.save(ctx, repo.http.client, url, diskKey) }
             saving = false
             result.onSuccess {
                 saved = true
@@ -884,8 +905,8 @@ fun ImageViewerDialog(url: String, onDismiss: () -> Unit) {
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.96f))
         ) {
-            AsyncImage(
-                model = ImageRequest.Builder(ctx).data(url).crossfade(true).build(),
+            Image(
+                painter = painter,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -933,7 +954,7 @@ fun ImageViewerDialog(url: String, onDismiss: () -> Unit) {
                     modifier = Modifier.background(Color.Black.copy(alpha = 0.35f), CircleShape)
                 ) {
                     when {
-                        saving -> CircularProgressIndicator(
+                        showSpinner -> CircularProgressIndicator(
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(20.dp),
                             color = Color.White

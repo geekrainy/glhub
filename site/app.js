@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const FALLBACK_VERSION = '1.5.9';
+  const FALLBACK_VERSION = '1.5.10';
   const ABIS = ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86', 'universal'];
 
   const $ = (id) => document.getElementById(id);
