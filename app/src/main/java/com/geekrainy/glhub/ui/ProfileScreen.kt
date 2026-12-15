@@ -163,7 +163,7 @@ fun ProfileScreen(
                                         )
                                     }
                                 } else null,
-                                shape = RoundedCornerShape(20.dp),
+                                shape = CircleShape,
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -171,12 +171,7 @@ fun ProfileScreen(
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = mode == m,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    selectedBorderColor = MaterialTheme.colorScheme.primaryContainer
-                                )
+                                border = null
                             )
                         }
                     }

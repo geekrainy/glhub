@@ -67,7 +67,7 @@ class ForumIndexVm(private val repo: Repo) : ViewModel() {
         val seq = ++loadSeq
         loadJob?.cancel()
         loading = true
-        if (refresh) refreshing = true
+        refreshing = refresh
         error = null
         loadJob = viewModelScope.launch {
             try {
@@ -97,7 +97,9 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
     var totalPages by mutableStateOf(1); private set
     var loading by mutableStateOf(false); private set
     var refreshing by mutableStateOf(false); private set
-    var loadingMore by mutableStateOf(false); private set
+    private val append = PageAppend()
+    val loadingMore get() = append.loading
+    val appendError get() = append.error
     var error by mutableStateOf<String?>(null); private set
     /** 至少完成过一次请求（成功或失败都算），用来区分「还没开始」和「确实没有内容」 */
     var loaded by mutableStateOf(false); private set
@@ -165,10 +167,11 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
     fun load(target: Int, refresh: Boolean = false) {
         val seq = ++loadSeq
         loadJob?.cancel()
+        append.reset()
         fillJob?.cancel()
         filling = false
         loading = true
-        if (refresh) refreshing = true
+        refreshing = refresh
         error = null
         loadJob = viewModelScope.launch {
             try {
@@ -189,7 +192,7 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
                     }.filter { it.typeId > 0 }
                     if (resolved.isNotEmpty()) types = resolved
                 }
-                rawThreads = p.threads
+                rawThreads = p.threads.distinctBy { it.tid }
                 repo.rememberBadges(p.threads)
                 applyStickyFilter()
                 page = p.page
@@ -232,7 +235,8 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
             guard++ < maxAutoPages
         ) {
             val next = repo.api.forumPage(fid, page + 1, filter.typeId, filter.sort)
-            rawThreads = rawThreads + next.threads.filterNot { t -> rawThreads.any { it.tid == t.tid } }
+            if (next.page != page + 1) break
+            rawThreads = mergeThreads(rawThreads, next.threads)
             page = next.page
             totalPages = next.totalPages
             applyStickyFilter()
@@ -241,7 +245,7 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
 
     /** 在非加载场景（切换置顶帖开关、滚动加载）里触发续拉 */
     private fun startFill() {
-        if (loading || fillJob?.isActive == true) return
+        if (loadingMore || loading || fillJob?.isActive == true) return
         if (!allHiddenSticky || page >= totalPages) return
         fillJob = viewModelScope.launch {
             filling = true
@@ -259,20 +263,16 @@ class ForumVm(private val repo: Repo, val fid: Int, initialName: String = "") : 
 
     /** 滚动到底部时自动加载下一页 */
     fun loadMore() {
-        if (loadingMore || loading || page >= totalPages) return
-        loadingMore = true
-        viewModelScope.launch {
-            runCatching { repo.api.forumPage(fid, page + 1, filter.typeId, filter.sort) }
-                .onSuccess { p ->
-                    rawThreads = rawThreads + p.threads.filterNot { t -> rawThreads.any { it.tid == t.tid } }
-                    repo.rememberBadges(p.threads)
-                    applyStickyFilter()
-                    page = p.page
-                    totalPages = p.totalPages
-                    startFill()
-                }
-                .onFailure { error = it.friendly() }
-            loadingMore = false
+        if (loadingMore || loading || filling || page >= totalPages) return
+        append.launch(viewModelScope) {
+            val p = repo.api.forumPage(fid, page + 1, filter.typeId, filter.sort)
+            check(p.page == page + 1) { p.notice ?: "未获取到下一页" }
+            rawThreads = mergeThreads(rawThreads, p.threads)
+            repo.rememberBadges(p.threads)
+            applyStickyFilter()
+            page = p.page
+            totalPages = p.totalPages
+            appendUntilVisible()
         }
     }
 
@@ -338,7 +338,9 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     var loading by mutableStateOf(false); private set
     var refreshing by mutableStateOf(false); private set
     /** 滚动到底部时正在追加下一页 */
-    var loadingMore by mutableStateOf(false); private set
+    private val append = PageAppend()
+    val loadingMore get() = append.loading
+    val appendError get() = append.error
     var error by mutableStateOf<String?>(null); private set
     var posting by mutableStateOf(false); private set
     var toast by mutableStateOf<String?>(null); private set
@@ -399,8 +401,9 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
     fun load(target: Int, refresh: Boolean = false) {
         val seq = ++loadSeq
         loadJob?.cancel()
+        append.reset()
         loading = true
-        if (refresh) refreshing = true
+        refreshing = refresh
         error = null
         loadJob = viewModelScope.launch {
             try {
@@ -453,16 +456,12 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
         if (loadingMore || loading) return
         val next = if (desc) (pages.keys.minOrNull() ?: 1) - 1 else (pages.keys.maxOrNull() ?: 1) + 1
         if (next < 1 || next > totalPages || pages.containsKey(next)) return
-        loadingMore = true
-        viewModelScope.launch {
-            runCatching { repo.api.thread(tid, next) }
-                .onSuccess { d ->
-                    pages[d.page] = d.posts
-                    totalPages = d.totalPages
-                    rebuild()
-                }
-                .onFailure { toast = "加载下一页失败：${it.friendly()}" }
-            loadingMore = false
+        append.launch(viewModelScope) {
+            val d = repo.api.thread(tid, next)
+            check(d.page == next) { "未获取到下一页" }
+            pages[d.page] = d.posts
+            totalPages = d.totalPages
+            rebuild()
         }
     }
 
@@ -484,6 +483,7 @@ class ThreadVm(private val repo: Repo, val tid: Long) : ViewModel() {
      */
     fun setDesc(next: Boolean) {
         if (desc == next) return
+        append.reset()
         desc = next
         repo.setThreadDesc(next)
         val target = if (next) totalPages else 1

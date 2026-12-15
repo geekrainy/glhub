@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -57,7 +58,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -126,11 +126,15 @@ fun ForumScreen(
         }
     }
 
-    LaunchedEffect(listState, vm.threads.size) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-            .collect { last ->
-                if (last >= vm.threads.size - 3) vm.loadMore()
-            }
+    LaunchedEffect(listState, vm) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val count = vm.threads.size
+            if (count > 0 && last >= 0 && last >= layout.totalItemsCount - 4 &&
+                !vm.loading && vm.appendError == null
+            ) count else null
+        }.collect { if (it != null) vm.loadMore() }
     }
 
     // 切换排序/分类后回到列表顶部（只在筛选条件真的变了时触发；从帖子详情返回不会误触发）
@@ -264,9 +268,8 @@ fun ForumScreen(
                                     items(vm.subForums, key = { it.fid }, contentType = { "subforum" }) { sub ->
                                         Surface(
                                             color = MaterialTheme.colorScheme.surface,
-                                            shape = RoundedCornerShape(20.dp),
-                                            shadowElevation = 1.dp,
-                                            modifier = Modifier.clickable { onOpenForum(sub.fid) }
+                                            shape = CircleShape,
+                                            onClick = { onOpenForum(sub.fid) }
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -305,6 +308,9 @@ fun ForumScreen(
                     }
                     item {
                         Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                            vm.appendError?.let { message ->
+                                AppendError(message, vm::loadMore)
+                            }
                             if (vm.loadingMore) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(12.dp),
@@ -390,7 +396,7 @@ private fun FilterBar(
                             tint = MaterialTheme.colorScheme.primary
                         )
                     },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = CircleShape,
                     colors = AssistChipDefaults.assistChipColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
                     ),
@@ -431,7 +437,7 @@ private fun FilterBar(
                                 "重置浏览设定",
                                 fontSize = GlhubText.secondary,
                                 color = if (vm.filtered) MaterialTheme.colorScheme.onSurface
-                                else MaterialTheme.colorScheme.outline
+                                else metaColor()
                             )
                         },
                         enabled = vm.filtered,
@@ -464,7 +470,7 @@ private fun FilterBar(
                         modifier = Modifier.size(15.dp)
                     )
                 },
-                shape = RoundedCornerShape(20.dp),
+                shape = CircleShape,
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                     selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -473,12 +479,7 @@ private fun FilterBar(
                     labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     iconColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = vm.filter.showSticky,
-                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                    selectedBorderColor = MaterialTheme.colorScheme.secondaryContainer
-                )
+                border = null
             )
 
             Spacer(Modifier.weight(1f))
@@ -539,55 +540,48 @@ private fun CategoryChip(text: String, selected: Boolean, onClick: () -> Unit, c
                         count,
                         fontSize = GlhubText.tag,
                         color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.outline
+                        else metaColor()
                     )
                 }
             }
         },
-        shape = RoundedCornerShape(20.dp),
+        shape = CircleShape,
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
             containerColor = MaterialTheme.colorScheme.surface,
             labelColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            borderColor = MaterialTheme.colorScheme.outlineVariant,
-            selectedBorderColor = MaterialTheme.colorScheme.primaryContainer
-        )
+        border = null
     )
 }
 
 /**
  * 帖子列表卡片。
  *
- * [read] 为 true 表示看过且之后没有新回复：整张卡片压一档透明度，不再打「已读」角标——
- * 眼睛扫列表时靠「暗一点」就够分辨，多一个标签反而更吵。
- * 有人新回复后回复数超过记录值，[newCount] > 0，卡片恢复满透明度并在回复数后显示高亮的 `+N`。
+ * [read] 为 true 表示看过且之后没有新回复：只弱化标题，保留预览和统计的对比度。
+ * 有人新回复后回复数超过记录值，[newCount] > 0，标题恢复强调并在回复数后显示高亮的 `+N`。
  */
 @Composable
 private fun ThreadCard(item: ThreadItem, read: Boolean, newCount: Int, onClick: () -> Unit) {
     GlhubCard(
-        modifier = Modifier.graphicsLayer { alpha = if (read) 0.6f else 1f },
         onClick = onClick,
     ) {
         Text(
             item.title,
             fontSize = GlhubText.title,
-            fontWeight = FontWeight.Medium,
-            lineHeight = 22.sp,
+            fontWeight = if (read) FontWeight.Normal else FontWeight.SemiBold,
+            lineHeight = 24.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurface
+            color = if (read) metaColor() else MaterialTheme.colorScheme.onSurface
         )
         if (!item.preview.isNullOrBlank()) {
             Spacer(Modifier.height(5.dp))
             Text(
                 item.preview,
                 fontSize = GlhubText.secondary,
-                lineHeight = 19.sp,
+                lineHeight = 21.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

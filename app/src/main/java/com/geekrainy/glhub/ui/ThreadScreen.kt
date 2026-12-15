@@ -126,15 +126,21 @@ fun ThreadScreen(
     val detail = vm.detail
 
     // 顶部吸顶的页码胶囊跟着滚动走：视口里第一条楼层属于第几页就显示第几页
-    LaunchedEffect(listState, vm.posts.size) {
-        snapshotFlow { listState.firstVisibleItemIndex }
-            .collect { idx -> vm.posts.getOrNull(idx)?.let { vm.onVisiblePage(it.page) } }
+    LaunchedEffect(listState, vm) {
+        snapshotFlow { vm.posts.getOrNull(listState.firstVisibleItemIndex)?.page }
+            .collect { it?.let(vm::onVisiblePage) }
     }
 
     // 滚到底部自动加载下一页（正序往后翻、倒序往前翻）
-    LaunchedEffect(listState, vm.posts.size) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-            .collect { last -> if (last >= vm.posts.size - 3) vm.loadMore() }
+    LaunchedEffect(listState, vm) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val count = vm.posts.size
+            if (count > 0 && last >= 0 && last >= layout.totalItemsCount - 4 &&
+                !vm.loading && vm.appendError == null
+            ) count else null
+        }.collect { if (it != null) vm.loadMore() }
     }
 
     // 回复倒序：跨帖子记住，最新回复排在最上面
@@ -267,6 +273,9 @@ fun ThreadScreen(
 
                         item {
                             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                vm.appendError?.let { message ->
+                                    AppendError(message, vm::loadMore)
+                                }
                                 if (vm.loadingMore || vm.loading) {
                                     Row(
                                         Modifier.fillMaxWidth().padding(8.dp),
@@ -399,9 +408,9 @@ private fun ThreadHeader(
     ) {
         Text(
             detail.title,
-            fontSize = 17.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            lineHeight = 24.sp,
+            lineHeight = 26.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
@@ -580,7 +589,8 @@ private fun PostCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         post.author,
-                        fontSize = GlhubText.secondary,
+                        modifier = Modifier.weight(1f, fill = false),
+                        fontSize = 14.sp,
                         lineHeight = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -596,8 +606,8 @@ private fun PostCard(
                 // 否则文字比头像高，行内会显得上下都在漏空。
                 Text(
                     listOfNotNull(post.floor, post.date).joinToString("  ·  "),
-                    fontSize = GlhubText.tag,
-                    lineHeight = 15.sp,
+                    fontSize = GlhubText.meta,
+                    lineHeight = 17.sp,
                     color = metaColor(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

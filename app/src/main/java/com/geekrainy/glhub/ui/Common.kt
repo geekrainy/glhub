@@ -60,7 +60,7 @@ fun rememberRepo(): Repo = (LocalContext.current.applicationContext as App).repo
  * 小字看起来发虚；这里用 onSurfaceVariant 压一点透明度，既弱于正文又不糊。
  */
 @Composable
-fun metaColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.86f)
+fun metaColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.94f)
 
 /**
  * 底栏占掉的高度（含系统手势条）。列表用它做底部留白，
@@ -85,7 +85,7 @@ fun HLine(startIndent: Dp = 0.dp) {
         Modifier
             .fillMaxWidth()
             .padding(start = startIndent)
-            .height(1.dp)
+            .height(with(androidx.compose.ui.platform.LocalDensity.current) { 1.toDp() })
             .background(MaterialTheme.colorScheme.outlineVariant)
     )
 }
@@ -100,6 +100,7 @@ fun ForumIcon(forum: Forum, size: Int = 38) {
             modifier = Modifier
                 .size(size.dp)
                 .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.84f))
         )
     } else {
         Box(

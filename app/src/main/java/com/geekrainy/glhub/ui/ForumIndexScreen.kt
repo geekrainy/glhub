@@ -1,6 +1,8 @@
 package com.geekrainy.glhub.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,23 +138,29 @@ private fun GroupCard(
 ) {
     GlhubCard(contentPadding = PaddingValues(0.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 13.dp, bottom = 9.dp),
+            modifier = Modifier.fillMaxWidth()
+                .background(Brush.horizontalGradient(listOf(
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f),
+                    MaterialTheme.colorScheme.surface
+                )))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 group.name,
-                fontSize = GlhubText.sub,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontSize = GlhubText.title,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
-            Spacer(Modifier.weight(1f))
             Text(
                 "${group.forums.size} 个板块",
                 fontSize = GlhubText.tag,
                 color = metaColor()
             )
         }
-        HLine(startIndent = 14.dp)
         group.forums.forEachIndexed { index, forum ->
             ForumRow(
                 forum = forum,
@@ -160,7 +168,7 @@ private fun GroupCard(
                 onClick = { onOpenForum(forum.fid) },
                 onToggleSub = { onToggleSub(forum) }
             )
-            if (index != group.forums.lastIndex) HLine(startIndent = 62.dp)
+            if (index != group.forums.lastIndex) HLine(startIndent = 66.dp)
         }
     }
 }
@@ -174,7 +182,7 @@ private fun ForumRow(forum: Forum, isSub: Boolean, onClick: () -> Unit, onToggle
             .padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ForumIcon(forum, 36)
+        ForumIcon(forum, 40)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -211,7 +219,7 @@ private fun ForumRow(forum: Forum, isSub: Boolean, onClick: () -> Unit, onToggle
             Icon(
                 imageVector = if (isSub) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                 contentDescription = if (isSub) "取消订阅" else "订阅板块",
-                tint = if (isSub) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline,
+                tint = if (isSub) MaterialTheme.colorScheme.secondary else metaColor(),
                 modifier = Modifier.size(20.dp)
             )
         }

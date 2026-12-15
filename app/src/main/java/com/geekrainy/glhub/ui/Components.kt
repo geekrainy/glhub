@@ -82,6 +82,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -126,15 +128,15 @@ import kotlinx.coroutines.launch
  */
 object GlhubText {
     /** 顶栏标题 */
-    val bar = 17.sp
+    val bar = 18.sp
     /** 顶栏副标题、卡片分组标题 */
     val sub = 12.sp
     /** 列表标题、帖子标题 */
-    val title = 15.sp
+    val title = 16.sp
     /** 正文 */
-    val body = 15.sp
+    val body = 16.sp
     /** 正文行高：1.65 倍左右，长文读起来不挤 */
-    val bodyLine = 25.sp
+    val bodyLine = 26.sp
     /** 次要信息：预览、作者名 */
     val secondary = 13.sp
     /** 元信息：楼层、时间、浏览数 */
@@ -305,7 +307,7 @@ fun GlhubScaffold(
 fun Modifier.softCardShadow(shape: Shape): Modifier {
     val shadowColor = Color.Black.copy(alpha = 0.09f)
     return this.shadow(
-        elevation = 9.dp,
+        elevation = 4.dp,
         shape = shape,
         clip = false,
         ambientColor = shadowColor,
@@ -366,9 +368,13 @@ fun GlhubCard(
         color = MaterialTheme.colorScheme.surface,
         // 投影交给 softCardShadow，这里关掉 Material 自带的那层，避免两套阴影叠加
         shadowElevation = 0.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+        ),
         modifier = modifier
             .fillMaxWidth()
             .softCardShadow(shape)
+            .clip(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Column(Modifier.padding(contentPadding), content = content)
@@ -403,18 +409,18 @@ fun Tag(text: String, color: Color, filled: Boolean = false, dense: Boolean = fa
     val fg = if (filled) Color.White else color
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(if (dense) 4.dp else 5.dp))
+            .clip(RoundedCornerShape(if (dense) 5.dp else 8.dp))
             .background(bg)
             .padding(
                 horizontal = if (dense) 4.dp else 6.dp,
-                vertical = if (dense) 0.dp else 2.dp
+                vertical = if (dense) 1.dp else 2.dp
             )
     ) {
         Text(
             text,
             color = fg,
-            fontSize = if (dense) 10.sp else GlhubText.tag,
-            lineHeight = if (dense) 12.sp else 15.sp,
+            fontSize = if (dense) 11.sp else GlhubText.tag,
+            lineHeight = if (dense) 15.sp else 15.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false
@@ -435,7 +441,7 @@ fun badgeTint(text: String): Color = when {
 @Composable
 private fun MetaCount(icon: ImageVector, count: String) {
     val tint = metaColor()
-    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
     Spacer(Modifier.width(3.dp))
     Text(count, fontSize = GlhubText.meta, color = tint, maxLines = 1, softWrap = false)
 }
@@ -515,6 +521,15 @@ fun LoadingBox(text: String = "正在加载…") {
         CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
         Spacer(Modifier.height(14.dp))
         Text(text, fontSize = GlhubText.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun AppendError(message: String, onRetry: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("加载下一页失败：$message", Modifier.weight(1f), color = MaterialTheme.colorScheme.error,
+            fontSize = GlhubText.secondary)
+        androidx.compose.material3.TextButton(onClick = onRetry) { Text("重试") }
     }
 }
 
@@ -889,11 +904,14 @@ fun ImageViewerDialog(url: String, onDismiss: () -> Unit) {
         if (granted) doSave() else ctx.toast("没有存储权限，无法保存图片")
     }
 
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         val next = (scale * zoomChange).coerceIn(1f, 5f)
         scale = next
-        // 回到 1 倍时把位移清零，否则图片会被拖到屏幕外回不来
-        offset = if (next <= 1f) Offset.Zero else offset + panChange
+        val limitX = viewport.width * (next - 1f) / 2
+        val limitY = viewport.height * (next - 1f) / 2
+        val moved = offset + panChange
+        offset = Offset(moved.x.coerceIn(-limitX, limitX), moved.y.coerceIn(-limitY, limitY))
     }
 
     Dialog(
@@ -907,10 +925,14 @@ fun ImageViewerDialog(url: String, onDismiss: () -> Unit) {
         ) {
             Image(
                 painter = painter,
-                contentDescription = null,
+                contentDescription = "帖子图片，双击缩放",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
+                    .onSizeChanged {
+                        viewport = it
+                        offset = Offset.Zero
+                    }
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale

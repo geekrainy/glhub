@@ -433,20 +433,11 @@ private fun GlhubNavBar(
         direction = if (selectedIndex > lastIndex) 1 else -1
         lastIndex = selectedIndex
     }
-    val indicatorX by animateFloatAsState(
-        targetValue = targetX,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "nav-indicator-x",
-    )
-
     // 挤压量 0..1：切换时瞬间拉满，再用弹性动画衰减回 0。
     // 平移过程中 scaleX>1、scaleY<1，像水滴被拖过去；到终点弹回圆形。
     val squeeze = remember { Animatable(0f) }
     LaunchedEffect(selectedIndex) {
-        if (selectedIndex < 0) return@LaunchedEffect
+        if (selectedIndex < 0 || direction == 0) return@LaunchedEffect
         squeeze.snapTo(0.92f)
         squeeze.animateTo(
             0f,
@@ -467,6 +458,14 @@ private fun GlhubNavBar(
             )
     ) {
         if (barWidth > 0 && selectedIndex >= 0) {
+            val indicatorX by animateFloatAsState(
+                targetValue = targetX,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+                label = "nav-indicator-x",
+            )
             Box(
                 Modifier
                     .offset { IntOffset(indicatorX.roundToInt(), indicatorTopPx) }
@@ -515,7 +514,7 @@ private fun GlhubNavItem(
         label = "nav-icon",
     )
     val labelColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onSurface
+        targetValue = if (selected) MaterialTheme.colorScheme.primary
         else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = tween(200),
         label = "nav-label",
@@ -572,7 +571,7 @@ private fun GlhubNavItem(
         Spacer(Modifier.height(NavIndicatorToLabel))
         Text(
             tab.label,
-            fontSize = 10.5.sp,
+            fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = labelColor,
             maxLines = 1,

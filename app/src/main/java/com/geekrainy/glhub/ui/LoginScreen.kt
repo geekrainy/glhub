@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,7 +61,15 @@ fun LoginScreen(onBack: () -> Unit, onSuccess: () -> Unit) {
     val vm: LoginVm = viewModel(factory = appVm { LoginVm(it) })
     val ctx = LocalContext.current
     var showPassword by remember { mutableStateOf(false) }
-    var showQuestion by remember { mutableStateOf(false) }
+    var showQuestion by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val canSubmit = !vm.loading && vm.username.isNotBlank() && vm.password.isNotBlank()
+    val submit = {
+        if (canSubmit) {
+            focus.clearFocus()
+            vm.submit { onSuccess() }
+        }
+    }
 
     GlhubScaffold(
         title = "登录高楼迷",
@@ -117,15 +128,16 @@ fun LoginScreen(onBack: () -> Unit, onSuccess: () -> Unit) {
                     IconButton(onClick = { showPassword = !showPassword }) {
                         Icon(
                             if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = "显示密码",
+                            contentDescription = if (showPassword) "隐藏密码" else "显示密码",
                             modifier = Modifier.size(19.dp)
                         )
                     }
                 },
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done
+                    imeAction = if (showQuestion) ImeAction.Next else ImeAction.Done
                 ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -133,6 +145,8 @@ fun LoginScreen(onBack: () -> Unit, onSuccess: () -> Unit) {
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = vm.answer,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
                     onValueChange = { vm.answer = it },
                     label = { Text("安全提问答案（未设置请留空）", fontSize = 12.sp) },
                     singleLine = true,
@@ -166,8 +180,8 @@ fun LoginScreen(onBack: () -> Unit, onSuccess: () -> Unit) {
             }
 
             Button(
-                onClick = { vm.submit { onSuccess() } },
-                enabled = !vm.loading && vm.username.isNotBlank() && vm.password.isNotBlank(),
+                onClick = submit,
+                enabled = canSubmit,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
