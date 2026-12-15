@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GLHub · 高楼迷论坛 Android 客户端</title>
 <meta name="description" content="GLHub 是高楼迷论坛（gaoloumi.cc）的第三方 Android 客户端：非官方、开源、无广告、无统计。提供最新版本下载。">
-<meta name="theme-color" content="#f6f1ec" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#17181b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f9ff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1522" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="img/icon.png">
 <link rel="apple-touch-icon" href="img/icon.png">
 <link rel="stylesheet" href="style.css">
@@ -36,21 +36,20 @@
     <div class="wrap hero-inner">
       <div class="hero-text">
         <p class="eyebrow">非官方 · 开源 · 无广告 · 无统计</p>
-        <h1>高楼迷论坛<br>的 Android 客户端</h1>
+        <h1>在手机上逛<span>高楼迷论坛</span></h1>
         <p class="lead">
-          用 Kotlin + Jetpack Compose 写成，直接解析论坛手机版页面，
-          把 Discuz! 的网页变成原生的浏览、回帖与订阅体验。
+          GLHub 是一款第三方 Android 客户端。订阅喜欢的城市板块，跟进建筑项目的最新进展，和楼友一起看图、聊建设。
         </p>
         <div class="cta">
           <a class="btn primary" id="hero-download" href="#download">下载最新版</a>
           <a class="btn ghost" href="https://github.com/geekrainy/glhub" rel="noopener">查看源码</a>
         </div>
         <p class="fineprint">
-          <span id="hero-version">当前版本 1.5.9</span> · 支持 Android 7.0 (API 24) 及以上 · 约 12 MB
+          <span id="hero-version">Android 客户端</span> · 支持 Android 7.0 (API 24) 及以上
         </p>
       </div>
       <div class="hero-shot">
-        <img src="img/home.png" alt="GLHub 论坛首页截图" loading="eager">
+        <img src="img/home.webp" width="810" height="1800" alt="GLHub 论坛首页截图" loading="eager">
       </div>
     </div>
   </section>
@@ -77,7 +76,7 @@
         </article>
         <article class="card">
           <h3>阅读进度</h3>
-          <p>看过的帖子在无新回复时整体压一档透明度，有新回复显示高亮的「+N」，最近浏览保留 10 条。</p>
+          <p>已读标题颜色变浅，新回复数以「+N」标出。最近浏览保留 10 条记录。</p>
         </article>
         <article class="card">
           <h3>外观</h3>
@@ -89,22 +88,23 @@
 
   <section id="shots" class="section alt">
     <div class="wrap">
-      <h2>截图</h2>
+      <h2>界面预览</h2>
+      <p class="preview-note">开发版模拟器界面，点击可放大。发布版界面可能略有不同。</p>
       <div class="shots">
         <figure>
-          <img src="img/forum.png" alt="板块列表与筛选" loading="lazy">
+          <img src="img/forum.webp" width="810" height="1800" alt="板块列表与筛选" loading="lazy">
           <figcaption>板块列表与筛选</figcaption>
         </figure>
         <figure>
-          <img src="img/thread.png" alt="帖子详情" loading="lazy">
+          <img src="img/thread.webp" width="810" height="1800" alt="帖子详情" loading="lazy">
           <figcaption>帖子详情</figcaption>
         </figure>
         <figure>
-          <img src="img/me.png" alt="我的与主题选择" loading="lazy">
-          <figcaption>我的与主题</figcaption>
+          <img src="img/sort.webp" width="810" height="1800" alt="帖子排序菜单" loading="lazy">
+          <figcaption>帖子排序</figcaption>
         </figure>
         <figure>
-          <img src="img/dark.png" alt="深色模式" loading="lazy">
+          <img src="img/dark.webp" width="810" height="1800" alt="深色模式" loading="lazy">
           <figcaption>深色模式</figcaption>
         </figure>
       </div>
@@ -117,7 +117,7 @@
       <div class="dl">
         <div class="dl-main">
           <p class="dl-version">
-            最新版本 <strong id="dl-version">1.5.9</strong>
+            最新版本 <strong id="dl-version">—</strong>
             <span id="dl-date" class="muted"></span>
           </p>
           <p class="muted" id="dl-hint">
@@ -215,6 +215,10 @@
   </div>
 </footer>
 
+<dialog id="preview" aria-label="截图预览">
+  <button type="button" aria-label="关闭预览" autofocus>×</button>
+  <img alt="">
+</dialog>
 <script src="js/qrcode.js"></script>
 <script src="app.js"></script>
 </body>

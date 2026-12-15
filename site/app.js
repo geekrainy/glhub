@@ -156,3 +156,25 @@
     load();
   }
 })();
+
+// 保留无脚本时的原始图片，支持键盘打开和 Esc 关闭。
+const preview = document.querySelector('#preview');
+if (preview && typeof preview.showModal === 'function') {
+  const full = preview.querySelector('img');
+  for (const image of document.querySelectorAll('.shots img, .hero-shot img')) {
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'open-shot';
+    trigger.setAttribute('aria-label', '放大查看' + image.alt);
+    image.replaceWith(trigger);
+    trigger.append(image);
+    trigger.addEventListener('click', () => {
+      full.src = image.src;
+      full.alt = image.alt;
+      preview.showModal();
+    });
+  }
+  preview.addEventListener('click', (event) => {
+    if (event.target !== full) preview.close();
+  });
+}
