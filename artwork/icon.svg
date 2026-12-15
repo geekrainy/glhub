@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+  <title>GLHub · 城市天际线</title>
+  <defs>
+    <linearGradient id="sky" x1="12%" y1="0%" x2="88%" y2="100%">
+      <stop stop-color="#228fff"/>
+      <stop offset=".6" stop-color="#095ecb"/>
+      <stop offset="1" stop-color="#073eaa"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#sky)"/>
+  <path fill="#fff" d="M20,76 V48 L35,39 V72 Q27,74 20,76 Z M40,71 V28 L58,15 V68 Q49,69 40,71 Z M63,67.5 V36 L79,45 V67 Q71,66.8 63,67.5 Z"/>
+  <path fill="#b8e8ff" d="M20,82 C40,73 65,70 84,73 C62,74 38,79 20,87 Z"/>
+</svg>
