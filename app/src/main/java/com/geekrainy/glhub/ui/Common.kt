@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -64,7 +66,7 @@ fun metaColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha =
 
 /**
  * 底栏占掉的高度（含系统手势条）。列表用它做底部留白，
- * 内容才能滚到半透明/模糊底栏下面，形成沉浸式过渡。
+ * 保证最后一项可以完整滚到底栏上方。
  */
 val LocalBottomBarSpace = staticCompositionLocalOf { 0.dp }
 
@@ -125,6 +127,7 @@ fun ForumIcon(forum: Forum, size: Int = 38) {
  * 传入 [onJump] 时中间的页码变成可点的「跳页」入口，并多出 [onLast] 的「末页」快捷键。
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun Pager(
     current: Int,
     total: Int,
@@ -141,9 +144,9 @@ fun Pager(
         shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth().softCardShadow(shape)
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             PageAction("上一页", enabled = current > 1, onClick = onPrev)

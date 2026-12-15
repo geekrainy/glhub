@@ -180,7 +180,7 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                                         thread.title,
                                         fontSize = GlhubText.title,
                                         fontWeight = FontWeight.Medium,
-                                        lineHeight = 21.sp,
+                                        lineHeight = 24.sp,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -191,6 +191,8 @@ fun SubsScreen(onOpenForum: (Int) -> Unit, onOpenThread: (Long) -> Unit) {
                                             thread.replies?.let { "$it 回复" }
                                         ).joinToString("  ·  "),
                                         fontSize = GlhubText.meta,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         color = metaColor()
                                     )
                                 }

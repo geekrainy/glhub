@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -388,6 +390,7 @@ fun ThreadScreen(
  * 点页码胶囊可以输入页码或一键到首页/末页。
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun ThreadHeader(
     detail: com.geekrainy.glhub.data.ThreadDetail,
     opAuthor: String?,
@@ -425,29 +428,35 @@ private fun ThreadHeader(
             newCount = newReplies,
         )
         Spacer(Modifier.height(6.dp))
-        // 第二行：排序在左、分页器在右；翻页按钮放大到 34dp，手指点击更稳。
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // 分页控件作为整体换行，避免大字号下挤掉下一页按钮。
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             OrderChip(desc = desc, onToggle = onToggleDesc)
-            Spacer(Modifier.weight(1f))
-            PageStepButton(
-                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                label = "上一页",
-                enabled = page > 1,
-                onClick = { onStepPage(page - 1) }
-            )
-            Spacer(Modifier.width(4.dp))
-            PageChip(
-                current = page,
-                total = totalPages,
-                onClick = if (totalPages > 1) onJump else null
-            )
-            Spacer(Modifier.width(4.dp))
-            PageStepButton(
-                icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                label = "下一页",
-                enabled = page < totalPages,
-                onClick = { onStepPage(page + 1) }
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PageStepButton(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    label = "上一页",
+                    enabled = page > 1,
+                    onClick = { onStepPage(page - 1) }
+                )
+                Spacer(Modifier.width(4.dp))
+                PageChip(
+                    current = page,
+                    total = totalPages,
+                    onClick = if (totalPages > 1) onJump else null
+                )
+                Spacer(Modifier.width(4.dp))
+                PageStepButton(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    label = "下一页",
+                    enabled = page < totalPages,
+                    onClick = { onStepPage(page + 1) }
+                )
+            }
         }
         if (!detail.notice.isNullOrBlank()) {
             Spacer(Modifier.height(6.dp))

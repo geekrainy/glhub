@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Login
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -38,7 +40,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,7 +69,7 @@ import com.geekrainy.glhub.data.ThemePrefs
 import com.geekrainy.glhub.vm.ProfileVm
 import com.geekrainy.glhub.vm.appVm
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(
     onLogin: () -> Unit,
@@ -148,7 +151,7 @@ fun ProfileScreen(
                         color = metaColor()
                     )
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ThemePrefs.Mode.entries.forEach { m ->
                             FilterChip(
                                 selected = mode == m,
@@ -260,10 +263,17 @@ fun ProfileScreen(
                 GlhubCard {
                     SectionTitle("最近浏览") {
                         if (history.isNotEmpty()) {
-                            TextButton(onClick = {
-                                repo.clearHistory()
-                                history = emptyList()
-                            }) { Text("清空", fontSize = GlhubText.tag) }
+                            Box(
+                                modifier = Modifier
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clickable(role = Role.Button) {
+                                        repo.clearHistory()
+                                        history = emptyList()
+                                    },
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                Text("清空", fontSize = GlhubText.meta, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                     if (history.isEmpty()) {
@@ -290,10 +300,10 @@ fun ProfileScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Icon(
-                                    Icons.Outlined.DeleteOutline,
-                                    contentDescription = "删除",
-                                    tint = MaterialTheme.colorScheme.outline,
-                                    modifier = Modifier.size(18.dp)
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = metaColor(),
+                                    modifier = Modifier.padding(start = 8.dp).size(18.dp)
                                 )
                             }
                         }
@@ -470,17 +480,20 @@ private fun AccountCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     if (loggedIn) name else "未登录",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    if (loggedIn) "UID $uid · 已登录" else "登录后可以回帖、看图、收藏同步",
+                    if (loggedIn) "UID $uid · 已登录" else "登录后可回帖、同步收藏",
                     fontSize = GlhubText.meta,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
                 )
             }
+            Spacer(Modifier.width(8.dp))
             if (loggedIn) {
                 IconButton(onClick = onLogout) {
                     Icon(
@@ -491,7 +504,7 @@ private fun AccountCard(
                     )
                 }
             } else {
-                Button(onClick = onLogin, shape = RoundedCornerShape(10.dp)) {
+                Button(onClick = onLogin, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), shape = RoundedCornerShape(10.dp)) {
                     Icon(Icons.Outlined.Login, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("登录", fontSize = 13.sp)

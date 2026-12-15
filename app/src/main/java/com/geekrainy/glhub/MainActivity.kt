@@ -3,6 +3,7 @@ package com.geekrainy.glhub
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
@@ -51,6 +52,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -62,9 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -99,25 +100,33 @@ import com.geekrainy.glhub.ui.ThreadScreen
 import com.geekrainy.glhub.ui.LocalBottomBarSpace
 import com.geekrainy.glhub.ui.openUrl
 import com.geekrainy.glhub.ui.rememberRepo
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+
+private fun Configuration.isNightMode() =
+    (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ThemePrefs.init(this)
-        enableEdgeToEdge()
+        // 首帧也使用保存的应用主题，避免与系统明暗模式不同时短暂反色。
+        val statusStyle = SystemBarStyle.auto(
+            android.graphics.Color.TRANSPARENT,
+            android.graphics.Color.TRANSPARENT
+        ) { resources ->
+            ThemePrefs.isDark(ThemePrefs.mode.value, resources.configuration.isNightMode())
+        }
+        enableEdgeToEdge(statusBarStyle = statusStyle)
         setContent {
             val mode by ThemePrefs.mode.collectAsState()
             val accent by ThemePrefs.accent.collectAsState()
-            val config = LocalConfiguration.current
-            val systemDark = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES
-            GlhubTheme(dark = ThemePrefs.isDark(mode, systemDark), accentArgb = accent) {
+            val dark = ThemePrefs.isDark(mode, LocalConfiguration.current.isNightMode())
+            SideEffect {
+                // Light 表示浅色背景，系统会在上面绘制深色文字和图标。
+                val bars = WindowCompat.getInsetsController(window, window.decorView)
+                bars.isAppearanceLightStatusBars = !dark
+                bars.isAppearanceLightNavigationBars = !dark
+            }
+            GlhubTheme(dark = dark, accentArgb = accent) {
                 Surface(color = MaterialTheme.colorScheme.background) { AppRoot() }
             }
         }
@@ -141,8 +150,6 @@ private data class Tab(
 private fun AppRoot() {
     val nav = rememberNavController()
     val repo = rememberRepo()
-    // 底栏模糊的捕获源：贴在 NavHost 上，底栏从这个状态里取「背后」的内容做模糊
-    val hazeState = rememberHazeState()
     // 固定板块的 ViewModel 挂在 Activity 上：底栏切换会把它的导航条目弹掉重建，
     // 挂在条目上就会连数据一起丢（切回来又重新请求、滚动位置也回顶）。
     val activityOwner = LocalViewModelStoreOwner.current
@@ -217,7 +224,8 @@ private fun AppRoot() {
     Scaffold(
         bottomBar = {
             if (showBar) {
-                HazeBottomBar(hazeState) {
+                // 背景覆盖导航项和系统手势区，防止列表文字透出。
+                Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
                     val selectedIndex = tabs.indexOfFirst { isSelected(it) }
                     GlhubNavBar(
                         tabs = tabs,
@@ -251,7 +259,7 @@ private fun AppRoot() {
             NavHost(
                 navController = nav,
                 startDestination = "index",
-                modifier = navModifier.hazeSource(hazeState),
+                modifier = navModifier,
                 // 页面切换统一淡入淡出。sizeTransform 显式关掉：
                 // 默认的尺寸动画会把新页面从左上角一点点「长」出来，观感很怪
                 enterTransition = { fadeIn(tween(220)) },
@@ -347,51 +355,6 @@ private fun AppRoot() {
                 updateDialog = false
             },
         )
-    }
-}
-
-/**
- * 沉浸式底栏：内容从底栏下方穿过，底栏由三层叠起来——
- * 1. 模糊层：把背后的列表内容做高斯模糊（haze，Android 12+ 用 RenderEffect）；
- * 2. 渐变层：从透明渐变到表面色，做出「由虚到实」的过渡并保证图标可读；
- * 3. 图标层：透明底的 [GlhubNavBar]（指示器左右滑动）。
- *
- * 注意：不要用 haze 的 mask 参数做渐变——带 mask 时它会退回不带模糊的降级实现，
- * 所以渐变交给上面独立的渐变层做。
- */
-@Composable
-private fun HazeBottomBar(
-    hazeState: HazeState,
-    content: @Composable () -> Unit,
-) {
-    val surface = MaterialTheme.colorScheme.surface
-    Box(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .hazeEffect(hazeState) {
-                    blurEnabled = true
-                    style = HazeStyle(
-                        backgroundColor = surface.copy(alpha = 0.42f),
-                        tints = listOf(HazeTint(surface.copy(alpha = 0.32f))),
-                        blurRadius = 26.dp,
-                        noiseFactor = 0.02f,
-                    )
-                }
-        )
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.42f to surface.copy(alpha = 0.45f),
-                        0.78f to surface.copy(alpha = 0.85f),
-                        1f to surface,
-                    )
-                )
-        )
-        content()
     }
 }
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -37,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.geekrainy.glhub.data.Forum
 import com.geekrainy.glhub.data.ForumGroup
@@ -200,19 +204,25 @@ private fun ForumRow(forum: Forum, isSub: Boolean, onClick: () -> Unit, onToggle
                 }
             }
             Spacer(Modifier.size(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("主题 ${forum.threads ?: "-"}", fontSize = GlhubText.meta, color = metaColor())
-                Text("  ·  ", fontSize = GlhubText.meta, color = metaColor())
-                Text("帖 ${forum.posts ?: "-"}", fontSize = GlhubText.meta, color = metaColor())
-                if (!forum.lastPost.isNullOrBlank()) {
-                    Text(
-                        "  ·  ${forum.lastPost}",
-                        fontSize = GlhubText.meta,
-                        color = metaColor(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val topics = forum.threads ?: "-"
+                val posts = forum.posts ?: "-"
+                val stats = "主题 $topics · 帖 $posts"
+                val measurer = rememberTextMeasurer()
+                val style = LocalTextStyle.current.copy(fontSize = GlhubText.meta, lineHeight = 17.sp)
+                fun fits(text: String) = measurer.measure(text, style, softWrap = false).size.width <= constraints.maxWidth
+                val label = when {
+                    !fits(stats) -> "主题$topics·帖$posts"
+                    forum.lastPost.isNullOrBlank() || !fits("$stats · 00:00") -> stats
+                    else -> "$stats · ${forum.lastPost}"
                 }
+                Text(
+                    label,
+                    style = style,
+                    color = metaColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         IconButton(onClick = onToggleSub) {

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -355,6 +357,7 @@ fun ForumScreen(
  * 设定按板块记住（存在 Store 里），下次进来还是这套。
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun FilterBar(
     vm: ForumVm,
     listState: LazyListState,
@@ -364,9 +367,9 @@ private fun FilterBar(
     var sortMenu by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxWidth()) {
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box {
@@ -481,8 +484,6 @@ private fun FilterBar(
                 ),
                 border = null
             )
-
-            Spacer(Modifier.weight(1f))
 
             if (vm.filtered) {
                 Text(

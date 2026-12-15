@@ -244,7 +244,10 @@ fun GlhubTopBar(
 }
 
 /** 顶栏内容区高度（不含状态栏） */
-private val TopBarHeight = 52.dp
+private val TopBarHeight
+    @Composable get() = with(LocalDensity.current) {
+        maxOf(52.dp, 22.sp.toDp() + 15.sp.toDp() + 12.dp)
+    }
 
 /** 顶栏底边的分隔线 */
 private val TopBarDivider = 1.dp
